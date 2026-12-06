@@ -1,0 +1,62 @@
+name: API CI
+
+on:
+  pull_request:
+    paths:
+      - "apps/api/**"
+      - "infrastructure/docker/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - ".github/workflows/api-ci.yml"
+  push:
+    branches: [develop, main]
+    paths:
+      - "apps/api/**"
+      - "infrastructure/docker/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - ".github/workflows/api-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  api-build:
+    name: API install, Prisma validation and build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hookd
+          POSTGRES_PASSWORD: hookd_test_password
+          POSTGRES_DB: hookd_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hookd -d hookd_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://hookd:hookd_test_password@localhost:5432/hookd_test?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.4.1
+      - name: Install workspace dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Generate Prisma client
+        run: pnpm --filter @hookd/api prisma:generate
+      - name: Validate Prisma schema
+        run: pnpm --filter @hookd/api prisma:validate
+      - name: Typecheck API
+        run: pnpm --filter @hookd/api typecheck
+      - name: Build API
+        run: pnpm --filter @hookd/api build
