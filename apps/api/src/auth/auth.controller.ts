@@ -3,10 +3,12 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { RequestEmailDto } from './dto/request-email.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { VerifyEmailDto } from './dto/verify-email.dto';
 import { AccessTokenGuard } from './access-token.guard';
 import { CurrentUser, AuthenticatedUser } from './current-user.decorator';
-const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const, path: '/api/v1/auth', ...(expires ? { expires } : {}) });
+const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/api/v1/auth', ...(expires ? { expires } : {}) });
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
@@ -36,6 +38,11 @@ export class AuthController {
     response.clearCookie('hookd_refresh', cookieOptions());
     return { success: true };
   }
+  @Post('verify-email') verifyEmail(@Body() body: VerifyEmailDto) { return this.auth.verifyEmail(body.token); }
+  @Post('resend-verification') @UseGuards(AccessTokenGuard)
+  resendVerification(@CurrentUser() user: AuthenticatedUser) { return this.auth.sendVerification({ id: user.sub, email: user.email }); }
+  @Post('forgot-password') forgotPassword(@Body() body: RequestEmailDto) { return this.auth.requestPasswordReset(body.email); }
+  @Post('reset-password') resetPassword(@Body() body: ResetPasswordDto) { return this.auth.resetPassword(body.token, body.password); }
   @Get('me') @UseGuards(AccessTokenGuard)
   me(@CurrentUser() user: AuthenticatedUser) { return this.auth.profile(user.sub); }
 }
