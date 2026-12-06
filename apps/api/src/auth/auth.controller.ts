@@ -5,6 +5,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RequestEmailDto } from './dto/request-email.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { VerifyEmailDto } from './dto/verify-email.dto';
 import { AccessTokenGuard } from './access-token.guard';
 import { CurrentUser, AuthenticatedUser } from './current-user.decorator';
 const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/api/v1/auth', ...(expires ? { expires } : {}) });
@@ -37,7 +38,7 @@ export class AuthController {
     response.clearCookie('hookd_refresh', cookieOptions());
     return { success: true };
   }
-  @Post('verify-email') verifyEmail(@Body() body: ResetPasswordDto) { return this.auth.verifyEmail(body.token); }
+  @Post('verify-email') verifyEmail(@Body() body: VerifyEmailDto) { return this.auth.verifyEmail(body.token); }
   @Post('resend-verification') @UseGuards(AccessTokenGuard)
   resendVerification(@CurrentUser() user: AuthenticatedUser) { return this.auth.sendVerification(user); }
   @Post('forgot-password') forgotPassword(@Body() body: RequestEmailDto) { return this.auth.requestPasswordReset(body.email); }
