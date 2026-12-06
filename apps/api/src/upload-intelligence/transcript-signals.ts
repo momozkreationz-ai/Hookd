@@ -8,14 +8,14 @@ const STOP_WORDS = new Set((
   'over own same she should so some such than that the their theirs them themselves then there ' +
   'these they this those through to too under until up very was we were what when where which while ' +
   'who whom why will with would you your yours yourself yourselves'
-).split(/\\s+/));
+).split(/\s+/));
 
 const CTA_PATTERNS = [
-  /\\bsubscribe\\b/i, /\\bfollow (?:me|us)\\b/i, /\\blike (?:this|the) video\\b/i,
-  /\\bleave (?:a )?comment\\b/i, /\\bcomment below\\b/i, /\\bshare (?:this|the) video\\b/i,
-  /\\bclick (?:the )?link\\b/i, /\\bcheck (?:the )?description\\b/i,
-  /\\bsign up\\b/i, /\\bbook (?:a|your)\\b/i, /\\bdownload\\b/i,
-  /\\bvisit (?:our|the|my)\\b/i,
+  /\bsubscribe\b/i, /\bfollow (?:me|us)\b/i, /\blike (?:this|the) video\b/i,
+  /\bleave (?:a )?comment\b/i, /\bcomment below\b/i, /\bshare (?:this|the) video\b/i,
+  /\bclick (?:the )?link\b/i, /\bcheck (?:the )?description\b/i,
+  /\bsign up\b/i, /\bbook (?:a|your)\b/i, /\bdownload\b/i,
+  /\bvisit (?:our|the|my)\b/i,
 ];
 
 export interface TranscriptSignal {
@@ -35,7 +35,7 @@ function excerptAround(text: string, index: number, radius = 100): string {
  * not AI judgements of quality, audience response, or publishing performance.
  */
 export function deriveTranscriptSignals(transcript: string): TranscriptSignal[] {
-  const normalized = transcript.replace(/\\s+/g, ' ').trim();
+  const normalized = transcript.replace(/\s+/g, ' ').trim();
   if (!normalized) return [];
 
   const signals: TranscriptSignal[] = [];
@@ -75,8 +75,8 @@ export function deriveTranscriptSignals(transcript: string): TranscriptSignal[] 
   }
 
   const frequencies = new Map<string, number>();
-  for (const token of normalized.toLocaleLowerCase().match(/[\\p{L}\\p{N}]{4,}/gu) ?? []) {
-    if (!STOP_WORDS.has(token) && !/^\\d+$/.test(token)) frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
+  for (const token of normalized.toLocaleLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []) {
+    if (!STOP_WORDS.has(token) && !/^\d+$/.test(token)) frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
   }
   const recurringTerms = [...frequencies.entries()]
     .filter(([, count]) => count >= 2)
