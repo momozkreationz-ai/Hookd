@@ -122,7 +122,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
           await this.extractAudio(filePath, audioPath);
           transcription = await this.transcribe(audioPath);
         } catch (error) {
-          transcription = { text: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Audio extraction failed' };
+          transcription = { text: null, segments: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Audio extraction failed' };
         }
       }
       const findings: Prisma.UploadAnalysisFindingCreateManyInput[] = [{
