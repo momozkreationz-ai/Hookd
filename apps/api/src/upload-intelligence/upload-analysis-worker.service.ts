@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { UPLOAD_ANALYSIS_QUEUE } from '../analysis-queue/analysis-queue.service';
 import { deriveTranscriptSignals } from './transcript-signals';
+import { VisualFrameExtractorService } from './visual-frame-extractor.service';
 
 interface ProbeStream { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; }
 interface ProbeResult { format?: { duration?: string }; streams?: ProbeStream[]; }
@@ -21,7 +22,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
   private readonly logger = new Logger(UploadAnalysisWorkerService.name);
   private worker?: Worker;
 
-  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly visualFrames: VisualFrameExtractorService) {}
 
   onModuleInit(): void {
     if (process.env.UPLOAD_WORKER_ENABLED !== 'true') return;
@@ -115,6 +116,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const seconds = Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null;
       const resolution = video.width && video.height ? `${video.width}×${video.height}` : 'Unknown';
       const hasAudio = streams.some(stream => stream.codec_type === 'audio');
+      const extractedFrames = await this.visualFrames.extract(filePath, directory, row.workspaceId, analysisId, seconds, video.width ?? 512, video.height ?? 288);
       let transcription: TranscriptionOutcome = { text: null, segments: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
       if (hasAudio) {
         const audioPath = join(directory, 'audio.mp3');
@@ -139,6 +141,13 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1', timedSegmentCount: transcription.segments?.length ?? 0 } as Prisma.InputJsonObject,
         confidence: 'MEDIUM' as const, priority: 2,
       });
+      if (extractedFrames.length) findings.push({
+        analysisId, category: 'VISUAL_KEYFRAMES', title: 'Representative visual frames extracted',
+        explanation: `Hookd sampled ${extractedFrames.length} evenly spaced frames from the uploaded video and stored them privately for subsequent visual review.`,
+        recommendation: 'Review the sampled frames for visual context, on-screen text, scene variety and thumbnail candidates. This release extracts frames but does not yet interpret their visual content.',
+        evidence: { frameCount: extractedFrames.length, timestampsSeconds: extractedFrames.map(frame => frame.timestampSeconds), sampling: 'evenly_spaced_max_12', imageWidthLimit: 512 },
+        confidence: 'HIGH' as const, priority: 3,
+      });
       if (transcription.text) {
         for (const signal of deriveTranscriptSignals(transcription.text)) {
           findings.push({
@@ -149,13 +158,13 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         }
       }
       await this.prisma.$transaction([
-        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT', 'SPEECH_INSIGHT'] } } }),
+        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT', 'SPEECH_INSIGHT', 'VISUAL_KEYFRAMES'] } } }),
         this.prisma.uploadAnalysisFinding.createMany({ data: findings }),
         this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
           status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null,
-          transcriptText: transcription.text, transcriptSegments: transcription.segments ? transcription.segments as unknown as Prisma.InputJsonValue : Prisma.JsonNull, transcriptionStatus: transcription.status,
+          transcriptText: transcription.text, transcriptSegments: transcription.segments ? transcription.segments as unknown as Prisma.InputJsonValue : Prisma.JsonNull, visualFrames: extractedFrames.length ? extractedFrames as unknown as Prisma.InputJsonValue : Prisma.JsonNull, transcriptionStatus: transcription.status,
         } }),
-        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null } } }),
+        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null, visualFrameCount: extractedFrames.length } } }),
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';

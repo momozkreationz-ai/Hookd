@@ -1,5 +1,5 @@
 import { Injectable, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
@@ -45,6 +45,21 @@ export class StorageService {
       if (error instanceof BadRequestException) throw error;
       throw new BadRequestException('Uploaded video could not be verified in private storage');
     }
+  }
+  async putPrivateImage(key: string, body: Buffer): Promise<void> {
+    const config = this.configuration();
+    await this.getClient().send(new PutObjectCommand({
+      Bucket: config.bucket, Key: key, Body: body, ContentType: 'image/jpeg',
+      ContentLength: body.length, CacheControl: 'private, no-store',
+    }));
+  }
+  async createPrivateReadUrl(key: string): Promise<string> {
+    const config = this.configuration();
+    return getSignedUrl(this.getClient(), new GetObjectCommand({ Bucket: config.bucket, Key: key }), { expiresIn: 300 });
+  }
+  async deletePrivateObject(key: string): Promise<void> {
+    const config = this.configuration();
+    await this.getClient().send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
   }
   async downloadObjectToFile(key: string, destination: string): Promise<void> {
     const config = this.configuration();
