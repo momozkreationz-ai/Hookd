@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { UPLOAD_ANALYSIS_QUEUE } from '../analysis-queue/analysis-queue.service';
+import { deriveTranscriptSignals } from './transcript-signals';
 
 interface ProbeStream { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; }
 interface ProbeResult { format?: { duration?: string }; streams?: ProbeStream[]; }
@@ -136,8 +137,17 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1' } as Prisma.InputJsonObject,
         confidence: 'MEDIUM' as const, priority: 2,
       });
+      if (transcription.text) {
+        for (const signal of deriveTranscriptSignals(transcription.text)) {
+          findings.push({
+            analysisId, category: 'SPEECH_INSIGHT', title: signal.title,
+            explanation: signal.explanation, recommendation: signal.recommendation,
+            evidence: signal.evidence, confidence: 'LOW', priority: signal.priority,
+          });
+        }
+      }
       await this.prisma.$transaction([
-        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT'] } } }),
+        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT', 'SPEECH_INSIGHT'] } } }),
         this.prisma.uploadAnalysisFinding.createMany({ data: findings }),
         this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
           status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null,
