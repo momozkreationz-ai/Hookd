@@ -39,7 +39,7 @@ export class UploadIntelligenceService {
       workspaceId, actorUserId: userId, action: 'upload_analysis.draft_created', resource: 'upload_analysis',
       resourceId: row.id, metadata: { mimeType: row.mimeType, fileSizeBytes: dto.fileSizeBytes, consentRecorded: true },
     } });
-    return { ...row, fileSizeBytes: row.fileSizeBytes.toString(), nextStep: 'Video transfer and analysis processing will be enabled when storage and analysis workers are connected.' };
+    return { ...row, fileSizeBytes: row.fileSizeBytes.toString(), nextStep: 'Request a short-lived upload URL, transfer the selected video to private storage, then confirm the upload.' };
   }
 
 
