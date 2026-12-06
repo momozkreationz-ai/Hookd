@@ -37,11 +37,12 @@ export class AuthService {
   async verifyEmail(token: string) {
     const record = await this.prisma.authToken.findUnique({ where: { tokenHash: hash(token) } });
     if (!record || record.purpose !== 'EMAIL_VERIFICATION' || record.usedAt || record.expiresAt <= new Date()) throw new UnauthorizedException('Verification link is invalid or expired');
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: record.userId }, data: { emailVerifiedAt: new Date() } }),
-      this.prisma.authToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-      this.prisma.authToken.updateMany({ where: { userId: record.userId, purpose: 'EMAIL_VERIFICATION', usedAt: null }, data: { usedAt: new Date() } }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.authToken.updateMany({ where: { id: record.id, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
+      if (claimed.count !== 1) throw new UnauthorizedException('Verification link has already been used');
+      await tx.user.update({ where: { id: record.userId }, data: { emailVerifiedAt: new Date() } });
+      await tx.authToken.updateMany({ where: { userId: record.userId, purpose: 'EMAIL_VERIFICATION', usedAt: null }, data: { usedAt: new Date() } });
+    });
     return { success: true };
   }
   async requestPasswordReset(emailAddress: string) {
@@ -57,11 +58,13 @@ export class AuthService {
     const record = await this.prisma.authToken.findUnique({ where: { tokenHash: hash(token) } });
     if (!record || record.purpose !== 'PASSWORD_RESET' || record.usedAt || record.expiresAt <= new Date()) throw new UnauthorizedException('Password reset link is invalid or expired');
     const passwordHash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: record.userId }, data: { passwordHash } }),
-      this.prisma.authToken.updateMany({ where: { userId: record.userId, purpose: 'PASSWORD_RESET', usedAt: null }, data: { usedAt: new Date() } }),
-      this.prisma.userSession.updateMany({ where: { userId: record.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.authToken.updateMany({ where: { id: record.id, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
+      if (claimed.count !== 1) throw new UnauthorizedException('Password reset link has already been used');
+      await tx.user.update({ where: { id: record.userId }, data: { passwordHash } });
+      await tx.authToken.updateMany({ where: { userId: record.userId, purpose: 'PASSWORD_RESET', usedAt: null }, data: { usedAt: new Date() } });
+      await tx.userSession.updateMany({ where: { userId: record.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    });
     return { success: true };
   }
   async register(dto: RegisterDto) {
