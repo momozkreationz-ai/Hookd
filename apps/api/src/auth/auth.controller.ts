@@ -1,0 +1,41 @@
+import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { AuthService } from './auth.service';
+import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
+import { AccessTokenGuard } from './access-token.guard';
+import { CurrentUser, AuthenticatedUser } from './current-user.decorator';
+const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax' as const, path: '/api/v1/auth', ...(expires ? { expires } : {}) });
+@Controller('auth')
+export class AuthController {
+  constructor(private readonly auth: AuthService) {}
+  @Post('register')
+  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) response: Response) {
+    const result = await this.auth.register(dto);
+    response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
+    const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
+    return safe;
+  }
+  @Post('login')
+  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) response: Response) {
+    const result = await this.auth.login(dto);
+    response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
+    const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
+    return safe;
+  }
+  @Post('refresh')
+  async refresh(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    const result = await this.auth.refresh(request.cookies?.hookd_refresh);
+    response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
+    return { accessToken: result.accessToken };
+  }
+  @Post('logout')
+  async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    await this.auth.logout(request.cookies?.hookd_refresh);
+    response.clearCookie('hookd_refresh', cookieOptions());
+    return { success: true };
+  }
+  @Get('me') @UseGuards(AccessTokenGuard)
+  me(@CurrentUser() user: AuthenticatedUser) { return this.auth.profile(user.sub); }
+}
