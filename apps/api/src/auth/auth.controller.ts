@@ -40,7 +40,7 @@ export class AuthController {
   }
   @Post('verify-email') verifyEmail(@Body() body: VerifyEmailDto) { return this.auth.verifyEmail(body.token); }
   @Post('resend-verification') @UseGuards(AccessTokenGuard)
-  resendVerification(@CurrentUser() user: AuthenticatedUser) { return this.auth.sendVerification(user); }
+  resendVerification(@CurrentUser() user: AuthenticatedUser) { return this.auth.sendVerification({ id: user.sub, email: user.email }); }
   @Post('forgot-password') forgotPassword(@Body() body: RequestEmailDto) { return this.auth.requestPasswordReset(body.email); }
   @Post('reset-password') resetPassword(@Body() body: ResetPasswordDto) { return this.auth.resetPassword(body.token, body.password); }
   @Get('me') @UseGuards(AccessTokenGuard)
