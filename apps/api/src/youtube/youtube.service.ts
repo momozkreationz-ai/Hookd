@@ -164,7 +164,7 @@ export class YouTubeService {
             durationSeconds: durationSeconds(video.contentDetails?.duration), thumbnailUrl: snippet?.thumbnails?.high?.url ?? snippet?.thumbnails?.default?.url ?? null,
             categoryId: snippet?.categoryId ?? null, tags: snippet?.tags ?? [], privacyStatus: video.status?.privacyStatus ?? null, lastSyncedAt: new Date(),
           };
-          const saved = await this.prisma.youTubeVideo.upsert({ where: { platformId: video.id }, create: { channelId: channel.id, platformId: video.id, ...data }, update: { channelId: channel.id, ...data } });
+          const saved = await this.prisma.youTubeVideo.upsert({ where: { channelId_platformId: { channelId: channel.id, platformId: video.id } }, create: { channelId: channel.id, platformId: video.id, ...data }, update: { ...data } });
           await this.prisma.youTubeVideoSnapshot.create({ data: { videoId: saved.id, viewCount: toBigInt(stats?.viewCount), likeCount: stats?.likeCount ? toBigInt(stats.likeCount) : null, commentCount: stats?.commentCount ? toBigInt(stats.commentCount) : null } });
         }
       }
