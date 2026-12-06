@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Query, Param, UseGuards, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Controller, Get, Post, Query, Param, UseGuards } from '@nestjs/common';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { CurrentUser, AuthenticatedUser } from '../auth/current-user.decorator';
 import { YouTubeService } from './youtube.service';
