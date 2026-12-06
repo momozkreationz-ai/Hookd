@@ -73,8 +73,8 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
     if (!apiKey) return { text: null, segments: null, status: 'SKIPPED', reason: 'OPENAI_API_KEY is not configured' };
     try {
       const audioInfo = await stat(audioPath);
-      if (audioInfo.size === 0) return { text: null, status: 'SKIPPED', reason: 'No audio stream was extracted' };
-      if (audioInfo.size > 24 * 1024 * 1024) return { text: null, status: 'SKIPPED', reason: 'Compressed audio exceeds the 24 MB single-request transcription limit' };
+      if (audioInfo.size === 0) return { text: null, segments: null, status: 'SKIPPED', reason: 'No audio stream was extracted' };
+      if (audioInfo.size > 24 * 1024 * 1024) return { text: null, segments: null, status: 'SKIPPED', reason: 'Compressed audio exceeds the 24 MB single-request transcription limit' };
       const bytes = await readFile(audioPath);
       const form = new FormData();
       form.append('file', new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' }), 'audio.mp3');
@@ -89,10 +89,10 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       }
       const result = await response.json() as TranscriptionResult;
       const text = result.text?.trim();
-      if (!text) return { text: null, status: 'SKIPPED', reason: 'Provider returned an empty transcript' };
+      if (!text) return { text: null, segments: null, status: 'SKIPPED', reason: 'Provider returned an empty transcript' };
       return { text, segments: Array.isArray(result.segments) ? result.segments.filter(segment => Number.isFinite(segment.start) && Number.isFinite(segment.end) && segment.end >= segment.start && typeof segment.text === 'string').map(segment => ({ start: segment.start, end: segment.end, text: segment.text.slice(0, 2000) })) : null, status: 'SUCCEEDED' };
     } catch (error) {
-      return { text: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Transcription request failed' };
+      return { text: null, segments: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Transcription request failed' };
     }
   }
 
@@ -115,7 +115,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const seconds = Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null;
       const resolution = video.width && video.height ? `${video.width}×${video.height}` : 'Unknown';
       const hasAudio = streams.some(stream => stream.codec_type === 'audio');
-      let transcription: TranscriptionOutcome = { text: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
+      let transcription: TranscriptionOutcome = { text: null, segments: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
       if (hasAudio) {
         const audioPath = join(directory, 'audio.mp3');
         try {
@@ -153,7 +153,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         this.prisma.uploadAnalysisFinding.createMany({ data: findings }),
         this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
           status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null,
-          transcriptText: transcription.text, transcriptSegments: transcription.segments ? transcription.segments as Prisma.InputJsonValue : Prisma.JsonNull, transcriptionStatus: transcription.status,
+          transcriptText: transcription.text, transcriptSegments: transcription.segments ? transcription.segments as unknown as Prisma.InputJsonValue : Prisma.JsonNull, transcriptionStatus: transcription.status,
         } }),
         this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null } } }),
       ]);
