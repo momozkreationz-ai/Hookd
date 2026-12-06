@@ -38,6 +38,7 @@ model User {
   sentInvitations WorkspaceInvitation[] @relation("InvitationSender")
   youtubeOAuthStates YouTubeOAuthState[]
   youtubeCredentials YouTubeCredential[]
+  uploadAnalyses UploadAnalysis[]
 
   @@map("users")
 }
@@ -83,6 +84,7 @@ model Workspace {
   youtubeCredentials YouTubeCredential[]
   youtubeChannels YouTubeChannel[]
   youtubeSyncRuns YouTubeSyncRun[]
+  uploadAnalyses UploadAnalysis[]
   @@index([status, createdAt])
   @@map("workspaces")
 }
