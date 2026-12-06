@@ -25,6 +25,6 @@ The first worker release performs **technical media inspection only**. It does n
 
 Create a dedicated worker service from the API Dockerfile and override its start command to `node dist/worker.js`. Configure Redis and all private storage variables on both API and worker services. Ensure the worker service has sufficient ephemeral disk for one source video up to the current 2 GB upload limit. Keep the bucket private.
 
-Required variables: `DATABASE_URL`, `REDIS_URL`, `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY`. Optional: `UPLOAD_WORKER_CONCURRENCY`, `FFPROBE_PATH`.
+Required variables: `DATABASE_URL`, `REDIS_URL`, `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY`. Optional: `UPLOAD_WORKER_CONCURRENCY`, `FFPROBE_PATH`, `FFMPEG_PATH`, `OPENAI_API_KEY`, `OPENAI_TRANSCRIPTION_MODEL`. Configure an API key only if you approve paid transcription usage.
 
 The 24-hour `assetExpiresAt` value is metadata only at this stage. A scheduled deletion/retention worker is still required; no automatic object deletion is claimed by this release.

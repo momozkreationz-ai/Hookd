@@ -288,6 +288,13 @@ enum UploadFindingConfidence {
   HIGH
 }
 
+enum UploadTranscriptionStatus {
+  NOT_STARTED
+  SUCCEEDED
+  SKIPPED
+  FAILED
+}
+
 model UploadAnalysis {
   id                String               @id @default(uuid()) @db.Uuid
   workspaceId       String               @map("workspace_id") @db.Uuid
@@ -304,6 +311,8 @@ model UploadAnalysis {
   assetStorageKey   String?              @map("asset_storage_key") @db.VarChar(512)
   assetExpiresAt    DateTime?            @map("asset_expires_at") @db.Timestamptz(6)
   uploadedAt        DateTime?            @map("uploaded_at") @db.Timestamptz(6)
+  transcriptText    String?              @map("transcript_text") @db.Text
+  transcriptionStatus UploadTranscriptionStatus @default(NOT_STARTED) @map("transcription_status")
   submittedAt       DateTime?            @map("submitted_at") @db.Timestamptz(6)
   completedAt       DateTime?            @map("completed_at") @db.Timestamptz(6)
   failureCode       String?              @map("failure_code") @db.VarChar(80)
