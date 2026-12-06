@@ -16,6 +16,7 @@ CREATE TABLE "upload_analyses" (
   "consent_at" TIMESTAMPTZ(6) NOT NULL,
   "asset_storage_key" VARCHAR(512),
   "asset_expires_at" TIMESTAMPTZ(6),
+  "uploaded_at" TIMESTAMPTZ(6),
   "submitted_at" TIMESTAMPTZ(6),
   "completed_at" TIMESTAMPTZ(6),
   "failure_code" VARCHAR(80),
