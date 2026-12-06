@@ -1,0 +1,196 @@
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { google, youtube_v3 } from 'googleapis';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { PrismaService } from '../prisma/prisma.service';
+
+const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly'];
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const toBigInt = (value?: string | number | null) => BigInt(value ?? 0);
+const dateOrNull = (value?: string | null) => value ? new Date(value) : null;
+const durationSeconds = (value?: string | null) => {
+  if (!value) return null;
+  const match = value.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  return match ? Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0) : null;
+};
+
+@Injectable()
+export class YouTubeService {
+  private readonly logger = new Logger(YouTubeService.name);
+  constructor(private readonly prisma: PrismaService) {}
+
+  private oauth() {
+    const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI } = process.env;
+    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !GOOGLE_REDIRECT_URI) throw new ServiceUnavailableException('YouTube OAuth is not configured');
+    return new google.auth.OAuth2(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI);
+  }
+  private encryptionKey() {
+    const key = process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY;
+    if (!key || !/^[a-fA-F0-9]{64}$/.test(key)) throw new ServiceUnavailableException('YouTube token encryption key must be a 32-byte hexadecimal value');
+    return Buffer.from(key, 'hex');
+  }
+  private encrypt(value: string) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.encryptionKey(), iv);
+    const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+    return [iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.');
+  }
+  private decrypt(value: string) {
+    const [iv, tag, data] = value.split('.');
+    if (!iv || !tag || !data) throw new ServiceUnavailableException('Stored YouTube credential is malformed');
+    const decipher = createDecipheriv('aes-256-gcm', this.encryptionKey(), Buffer.from(iv, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+    return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
+  }
+  private async membership(userId: string, workspaceId: string) {
+    const membership = await this.prisma.workspaceMembership.findUnique({ where: { workspaceId_userId: { workspaceId, userId } }, include: { workspace: true } });
+    if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
+    if (!['OWNER', 'ADMIN', 'EDITOR'].includes(membership.role)) throw new ForbiddenException('You do not have permission to manage YouTube connections');
+    return membership;
+  }
+  async getAuthorizationUrl(userId: string, workspaceId: string) {
+    await this.membership(userId, workspaceId);
+    const state = randomBytes(32).toString('base64url');
+    await this.prisma.youTubeOAuthState.create({ data: { stateHash: hash(state), userId, workspaceId, expiresAt: new Date(Date.now() + 10 * 60 * 1000) } });
+    const client = this.oauth();
+    return { authorizationUrl: client.generateAuthUrl({ access_type: 'offline', prompt: 'consent', include_granted_scopes: true, scope: SCOPES, state }) };
+  }
+  async handleOAuthCallback(code: string, state: string, error?: string) {
+    if (error) throw new UnauthorizedException('Google authorization was not granted');
+    if (!code || !state) throw new BadRequestException('OAuth code and state are required');
+    const stateRecord = await this.prisma.youTubeOAuthState.findUnique({ where: { stateHash: hash(state) } });
+    if (!stateRecord || stateRecord.consumedAt || stateRecord.expiresAt <= new Date()) throw new UnauthorizedException('YouTube authorization state is invalid or expired');
+    const claimed = await this.prisma.youTubeOAuthState.updateMany({ where: { id: stateRecord.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
+    if (claimed.count !== 1) throw new UnauthorizedException('YouTube authorization state has already been used');
+    const client = this.oauth();
+    const { tokens } = await client.getToken(code);
+    if (!tokens.refresh_token) throw new BadRequestException('Google did not return a refresh token. Revoke the existing Hookd connection in Google Account permissions and reconnect.');
+    client.setCredentials(tokens);
+    const oauth2 = google.oauth2({ version: 'v2', auth: client });
+    const account = await oauth2.userinfo.get();
+    const channelResponse = await google.youtube({ version: 'v3', auth: client }).channels.list({ part: ['snippet', 'statistics'], mine: true, maxResults: 50 });
+    const channel = channelResponse.data.items?.[0];
+    if (!channel?.id) throw new BadRequestException('The authorized Google account does not have an accessible YouTube channel');
+    const expiresAt = tokens.expiry_date ? new Date(tokens.expiry_date) : null;
+    const credential = await this.prisma.youTubeCredential.upsert({
+      where: { workspaceId: stateRecord.workspaceId },
+      create: {
+        workspaceId: stateRecord.workspaceId, connectedByUserId: stateRecord.userId, googleAccountEmail: account.data.email ?? null,
+        accessTokenEncrypted: this.encrypt(tokens.access_token ?? ''), refreshTokenEncrypted: this.encrypt(tokens.refresh_token),
+        accessTokenExpiresAt: expiresAt, scopes: tokens.scope?.split(' ') ?? SCOPES,
+      },
+      update: {
+        connectedByUserId: stateRecord.userId, googleAccountEmail: account.data.email ?? null,
+        accessTokenEncrypted: this.encrypt(tokens.access_token ?? ''), refreshTokenEncrypted: this.encrypt(tokens.refresh_token),
+        accessTokenExpiresAt: expiresAt, scopes: tokens.scope?.split(' ') ?? SCOPES, revokedAt: null,
+      },
+    });
+    await this.saveChannel(stateRecord.workspaceId, credential.id, channel);
+    await this.prisma.auditLog.create({ data: { workspaceId: stateRecord.workspaceId, actorUserId: stateRecord.userId, action: 'youtube.account.connected', resource: 'youtube_channel', resourceId: channel.id } });
+    return { success: true, workspaceId: stateRecord.workspaceId, channel: { id: channel.id, title: channel.snippet?.title ?? 'YouTube channel' } };
+  }
+  private async saveChannel(workspaceId: string, credentialId: string, item: youtube_v3.Schema$Channel) {
+    if (!item.id) throw new BadRequestException('YouTube channel response did not include an ID');
+    const stats = item.statistics;
+    const data = {
+      title: item.snippet?.title ?? 'YouTube channel', description: item.snippet?.description ?? null,
+      customUrl: item.snippet?.customUrl ?? null, thumbnailUrl: item.snippet?.thumbnails?.high?.url ?? item.snippet?.thumbnails?.default?.url ?? null,
+      country: item.snippet?.country ?? null, publishedAt: dateOrNull(item.snippet?.publishedAt),
+      viewCount: toBigInt(stats?.viewCount), subscriberCount: stats?.hiddenSubscriberCount ? null : (stats?.subscriberCount ? toBigInt(stats.subscriberCount) : null),
+      videoCount: toBigInt(stats?.videoCount), hiddenSubscriberCount: Boolean(stats?.hiddenSubscriberCount), lastSyncedAt: new Date(),
+    };
+    const channel = await this.prisma.youTubeChannel.upsert({
+      where: { workspaceId_platformId: { workspaceId, platformId: item.id } },
+      create: { workspaceId, credentialId, platformId: item.id, ...data },
+      update: { credentialId, ...data },
+    });
+    await this.prisma.youTubeChannelSnapshot.create({ data: { channelId: channel.id, viewCount: data.viewCount, subscriberCount: data.subscriberCount, videoCount: data.videoCount, hiddenSubscriberCount: data.hiddenSubscriberCount } });
+    return channel;
+  }
+  private async authorizedClient(workspaceId: string) {
+    const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId } });
+    if (!credential || credential.revokedAt) throw new NotFoundException('No active YouTube account is connected to this workspace');
+    const client = this.oauth();
+    client.setCredentials({ access_token: this.decrypt(credential.accessTokenEncrypted), refresh_token: this.decrypt(credential.refreshTokenEncrypted), expiry_date: credential.accessTokenExpiresAt?.getTime() });
+    client.on('tokens', async (tokens) => {
+      try {
+        await this.prisma.youTubeCredential.update({ where: { id: credential.id }, data: {
+          ...(tokens.access_token ? { accessTokenEncrypted: this.encrypt(tokens.access_token) } : {}),
+          ...(tokens.refresh_token ? { refreshTokenEncrypted: this.encrypt(tokens.refresh_token) } : {}),
+          ...(tokens.expiry_date ? { accessTokenExpiresAt: new Date(tokens.expiry_date) } : {}),
+        } });
+      } catch (e) { this.logger.error('Failed to persist refreshed YouTube credentials', e); }
+    });
+    return { client, credential };
+  }
+  async connectionStatus(userId: string, workspaceId: string) {
+    await this.membership(userId, workspaceId);
+    const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId }, include: { channels: { select: { id: true, platformId: true, title: true, thumbnailUrl: true, subscriberCount: true, viewCount: true, videoCount: true, lastSyncedAt: true } } } });
+    if (!credential || credential.revokedAt) return { connected: false };
+    return { connected: true, googleAccountEmail: credential.googleAccountEmail, channels: credential.channels.map(c => ({ ...c, subscriberCount: c.subscriberCount?.toString() ?? null, viewCount: c.viewCount.toString(), videoCount: c.videoCount.toString() })) };
+  }
+  async syncChannel(userId: string, workspaceId: string) {
+    await this.membership(userId, workspaceId);
+    const { client, credential } = await this.authorizedClient(workspaceId);
+    const youtube = google.youtube({ version: 'v3', auth: client });
+    const run = await this.prisma.youTubeSyncRun.create({ data: { workspaceId, status: 'RUNNING', startedAt: new Date() } });
+    let quotaUnits = 0;
+    try {
+      const channelResponse = await youtube.channels.list({ part: ['snippet', 'statistics', 'contentDetails'], mine: true, maxResults: 50 });
+      quotaUnits += 1;
+      const channelItem = channelResponse.data.items?.[0];
+      if (!channelItem?.id) throw new BadRequestException('No YouTube channel was returned for this account');
+      const channel = await this.saveChannel(workspaceId, credential.id, channelItem);
+      await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { channelId: channel.id } });
+      const uploadsPlaylist = channelItem.contentDetails?.relatedPlaylists?.uploads;
+      let videoIds: string[] = [];
+      let pageToken: string | undefined;
+      while (uploadsPlaylist && videoIds.length < 200) {
+        const page = await youtube.playlistItems.list({ part: ['contentDetails'], playlistId: uploadsPlaylist, maxResults: 50, pageToken });
+        quotaUnits += 1;
+        videoIds.push(...(page.data.items ?? []).map(v => v.contentDetails?.videoId).filter((id): id is string => Boolean(id)));
+        pageToken = page.data.nextPageToken ?? undefined;
+        if (!pageToken) break;
+      }
+      for (let i = 0; i < videoIds.length; i += 50) {
+        const ids = videoIds.slice(i, i + 50);
+        const response = await youtube.videos.list({ part: ['snippet', 'contentDetails', 'statistics', 'status'], id: ids, maxResults: 50 });
+        quotaUnits += 1;
+        for (const video of response.data.items ?? []) {
+          if (!video.id) continue;
+          const snippet = video.snippet;
+          const stats = video.statistics;
+          const data = {
+            title: snippet?.title ?? 'Untitled video', description: snippet?.description ?? null, publishedAt: dateOrNull(snippet?.publishedAt),
+            durationSeconds: durationSeconds(video.contentDetails?.duration), thumbnailUrl: snippet?.thumbnails?.high?.url ?? snippet?.thumbnails?.default?.url ?? null,
+            categoryId: snippet?.categoryId ?? null, tags: snippet?.tags ?? [], privacyStatus: video.status?.privacyStatus ?? null, lastSyncedAt: new Date(),
+          };
+          const saved = await this.prisma.youTubeVideo.upsert({ where: { platformId: video.id }, create: { channelId: channel.id, platformId: video.id, ...data }, update: { channelId: channel.id, ...data } });
+          await this.prisma.youTubeVideoSnapshot.create({ data: { videoId: saved.id, viewCount: toBigInt(stats?.viewCount), likeCount: stats?.likeCount ? toBigInt(stats.likeCount) : null, commentCount: stats?.commentCount ? toBigInt(stats.commentCount) : null } });
+        }
+      }
+      await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { status: 'SUCCEEDED', quotaUnits, videosFetched: videoIds.length, completedAt: new Date() } });
+      await this.prisma.auditLog.create({ data: { workspaceId, actorUserId: userId, action: 'youtube.channel.synced', resource: 'youtube_channel', resourceId: channel.id, metadata: { videosFetched: videoIds.length, quotaUnits } } });
+      return { success: true, channel: { id: channel.id, platformId: channel.platformId, title: channel.title }, videosFetched: videoIds.length, quotaUnits };
+    } catch (error) {
+      await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { status: 'FAILED', quotaUnits, errorCode: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN', completedAt: new Date() } });
+      throw error;
+    }
+  }
+  async listVideos(userId: string, workspaceId: string, limit = 50) {
+    await this.membership(userId, workspaceId);
+    const channel = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });
+    if (!channel) throw new NotFoundException('Connect and sync a YouTube channel first');
+    const videos = await this.prisma.youTubeVideo.findMany({ where: { channelId: channel.id }, orderBy: { publishedAt: 'desc' }, take: Math.min(Math.max(limit, 1), 100) });
+    return videos.map(v => ({ ...v, id: v.id, publishedAt: v.publishedAt?.toISOString() ?? null }));
+  }
+  async disconnect(userId: string, workspaceId: string) {
+    await this.membership(userId, workspaceId);
+    const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId } });
+    if (!credential || credential.revokedAt) return { success: true };
+    await this.prisma.$transaction([
+      this.prisma.youTubeCredential.update({ where: { id: credential.id }, data: { revokedAt: new Date() } }),
+      this.prisma.auditLog.create({ data: { workspaceId, actorUserId: userId, action: 'youtube.account.disconnected', resource: 'youtube_credential', resourceId: credential.id } }),
+    ]);
+    return { success: true };
+  }
+}

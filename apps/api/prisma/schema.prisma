@@ -36,6 +36,8 @@ model User {
   sessions        UserSession[]
   authTokens      AuthToken[]
   sentInvitations WorkspaceInvitation[] @relation("InvitationSender")
+  youtubeOAuthStates YouTubeOAuthState[]
+  youtubeCredentials YouTubeCredential[]
 
   @@map("users")
 }
@@ -77,6 +79,10 @@ model Workspace {
   memberships WorkspaceMembership[]
   auditEvents AuditLog[]
   invitations WorkspaceInvitation[]
+  youtubeOAuthStates YouTubeOAuthState[]
+  youtubeCredentials YouTubeCredential[]
+  youtubeChannels YouTubeChannel[]
+  youtubeSyncRuns YouTubeSyncRun[]
   @@index([status, createdAt])
   @@map("workspaces")
 }
@@ -127,4 +133,137 @@ model AuditLog {
   @@index([workspaceId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("audit_logs")
+}
+enum YouTubeSyncStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model YouTubeOAuthState {
+  id          String   @id @default(uuid()) @db.Uuid
+  stateHash   String   @unique @map("state_hash") @db.VarChar(64)
+  userId      String   @map("user_id") @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+  consumedAt  DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+  @@index([workspaceId, createdAt])
+  @@map("youtube_oauth_states")
+}
+
+model YouTubeCredential {
+  id                    String   @id @default(uuid()) @db.Uuid
+  workspaceId           String   @map("workspace_id") @db.Uuid
+  connectedByUserId     String   @map("connected_by_user_id") @db.Uuid
+  googleAccountEmail    String?  @map("google_account_email") @db.VarChar(320)
+  accessTokenEncrypted  String   @map("access_token_encrypted") @db.Text
+  refreshTokenEncrypted String   @map("refresh_token_encrypted") @db.Text
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(6)
+  scopes                String[] @default([])
+  revokedAt             DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace             Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connectedBy           User @relation(fields: [connectedByUserId], references: [id], onDelete: Cascade)
+  channels              YouTubeChannel[]
+  @@unique([workspaceId])
+  @@index([connectedByUserId])
+  @@map("youtube_credentials")
+}
+
+model YouTubeChannel {
+  id             String   @id @default(uuid()) @db.Uuid
+  workspaceId    String   @map("workspace_id") @db.Uuid
+  credentialId   String   @map("credential_id") @db.Uuid
+  platformId     String   @map("platform_id") @db.VarChar(64)
+  title          String   @db.VarChar(255)
+  description    String?  @db.Text
+  customUrl      String?  @map("custom_url") @db.VarChar(255)
+  thumbnailUrl   String?  @map("thumbnail_url") @db.Text
+  country        String?  @db.VarChar(8)
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz(6)
+  viewCount      BigInt   @default(0) @map("view_count")
+  subscriberCount BigInt? @map("subscriber_count")
+  videoCount     BigInt   @default(0) @map("video_count")
+  hiddenSubscriberCount Boolean @default(false) @map("hidden_subscriber_count")
+  lastSyncedAt   DateTime? @map("last_synced_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  credential     YouTubeCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  snapshots      YouTubeChannelSnapshot[]
+  videos         YouTubeVideo[]
+  syncRuns       YouTubeSyncRun[]
+  @@unique([workspaceId, platformId])
+  @@index([workspaceId, lastSyncedAt])
+  @@map("youtube_channels")
+}
+
+model YouTubeChannelSnapshot {
+  id                    String @id @default(uuid()) @db.Uuid
+  channelId             String @map("channel_id") @db.Uuid
+  capturedAt            DateTime @default(now()) @map("captured_at") @db.Timestamptz(6)
+  viewCount             BigInt @map("view_count")
+  subscriberCount       BigInt? @map("subscriber_count")
+  videoCount            BigInt @map("video_count")
+  hiddenSubscriberCount Boolean @map("hidden_subscriber_count")
+  channel               YouTubeChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  @@index([channelId, capturedAt])
+  @@map("youtube_channel_snapshots")
+}
+
+model YouTubeVideo {
+  id              String @id @default(uuid()) @db.Uuid
+  channelId       String @map("channel_id") @db.Uuid
+  platformId      String @unique @map("platform_id") @db.VarChar(32)
+  title           String @db.Text
+  description     String? @db.Text
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
+  durationSeconds Int? @map("duration_seconds")
+  thumbnailUrl    String? @map("thumbnail_url") @db.Text
+  categoryId      String? @map("category_id") @db.VarChar(16)
+  tags            String[] @default([])
+  privacyStatus   String? @map("privacy_status") @db.VarChar(24)
+  lastSyncedAt    DateTime? @map("last_synced_at") @db.Timestamptz(6)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  channel         YouTubeChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  snapshots       YouTubeVideoSnapshot[]
+  @@index([channelId, publishedAt])
+  @@map("youtube_videos")
+}
+
+model YouTubeVideoSnapshot {
+  id           String @id @default(uuid()) @db.Uuid
+  videoId      String @map("video_id") @db.Uuid
+  capturedAt   DateTime @default(now()) @map("captured_at") @db.Timestamptz(6)
+  viewCount    BigInt @map("view_count")
+  likeCount    BigInt? @map("like_count")
+  commentCount BigInt? @map("comment_count")
+  video        YouTubeVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  @@index([videoId, capturedAt])
+  @@map("youtube_video_snapshots")
+}
+
+model YouTubeSyncRun {
+  id            String @id @default(uuid()) @db.Uuid
+  workspaceId   String @map("workspace_id") @db.Uuid
+  channelId     String? @map("channel_id") @db.Uuid
+  status        YouTubeSyncStatus @default(PENDING)
+  quotaUnits    Int @default(0) @map("quota_units")
+  videosFetched Int @default(0) @map("videos_fetched")
+  errorCode     String? @map("error_code") @db.VarChar(80)
+  startedAt     DateTime? @map("started_at") @db.Timestamptz(6)
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel       YouTubeChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  @@index([workspaceId, createdAt])
+  @@index([channelId, createdAt])
+  @@map("youtube_sync_runs")
 }
