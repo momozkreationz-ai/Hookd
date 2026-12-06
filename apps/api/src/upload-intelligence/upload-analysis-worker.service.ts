@@ -164,7 +164,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
           status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null,
           transcriptText: transcription.text, transcriptSegments: transcription.segments ? transcription.segments as unknown as Prisma.InputJsonValue : Prisma.JsonNull, visualFrames: extractedFrames.length ? extractedFrames as unknown as Prisma.InputJsonValue : Prisma.JsonNull, transcriptionStatus: transcription.status,
         } }),
-        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null } } }),
+        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null, visualFrameCount: extractedFrames.length } } }),
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
