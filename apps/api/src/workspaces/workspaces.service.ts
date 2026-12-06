@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException, ConflictException, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { WorkspaceRole } from '@prisma/client';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 @Injectable()
@@ -31,7 +31,7 @@ export class WorkspacesService {
   async create(userId: string, name: string) {
     const slugBase = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 55) || 'workspace';
     return this.prisma.$transaction(async (tx) => {
-      const workspace = await tx.workspace.create({ data: { name: name.trim(), slug: `${slugBase}-${crypto.randomUUID().slice(0, 8)}` } });
+      const workspace = await tx.workspace.create({ data: { name: name.trim(), slug: `${slugBase}-${randomUUID().slice(0, 8)}` } });
       await tx.workspaceMembership.create({ data: { workspaceId: workspace.id, userId, role: 'OWNER' } });
       await tx.auditLog.create({ data: { workspaceId: workspace.id, actorUserId: userId, action: 'workspace.created', resource: 'workspace', resourceId: workspace.id } });
       return { ...workspace, role: 'OWNER' as const };
