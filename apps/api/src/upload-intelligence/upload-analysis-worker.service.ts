@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Worker, Job } from 'bullmq';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
@@ -10,6 +10,8 @@ import { UPLOAD_ANALYSIS_QUEUE } from '../analysis-queue/analysis-queue.service'
 
 interface ProbeStream { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; }
 interface ProbeResult { format?: { duration?: string }; streams?: ProbeStream[]; }
+interface TranscriptionResult { text?: string; }
+interface TranscriptionOutcome { text: string | null; status: 'SUCCEEDED' | 'SKIPPED' | 'FAILED'; reason?: string; }
 
 @Injectable()
 export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestroy {
@@ -53,6 +55,43 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
     });
   }
 
+  private extractAudio(videoPath: string, audioPath: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const child = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
+        '-nostdin', '-v', 'error', '-i', videoPath, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', '-f', 'mp3', audioPath,
+      ], { stdio: 'ignore' });
+      child.on('error', reject);
+      child.on('close', code => code === 0 ? resolve() : reject(new Error('Audio extraction failed')));
+    });
+  }
+
+  private async transcribe(audioPath: string): Promise<TranscriptionOutcome> {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) return { text: null, status: 'SKIPPED', reason: 'OPENAI_API_KEY is not configured' };
+    try {
+      const audioInfo = await stat(audioPath);
+      if (audioInfo.size === 0) return { text: null, status: 'SKIPPED', reason: 'No audio stream was extracted' };
+      if (audioInfo.size > 24 * 1024 * 1024) return { text: null, status: 'SKIPPED', reason: 'Compressed audio exceeds the 24 MB single-request transcription limit' };
+      const bytes = await readFile(audioPath);
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' }), 'audio.mp3');
+      form.append('model', process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1');
+      const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+        method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form,
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 500);
+        throw new Error(`Transcription provider returned ${response.status}: ${detail}`);
+      }
+      const result = await response.json() as TranscriptionResult;
+      const text = result.text?.trim();
+      if (!text) return { text: null, status: 'SKIPPED', reason: 'Provider returned an empty transcript' };
+      return { text, status: 'SUCCEEDED' };
+    } catch (error) {
+      return { text: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Transcription request failed' };
+    }
+  }
+
   private async process(analysisId: string): Promise<void> {
     const row = await this.prisma.uploadAnalysis.findUnique({ where: { id: analysisId } });
     if (!row || row.status === 'CANCELLED' || row.status === 'COMPLETED') return;
@@ -72,18 +111,38 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const seconds = Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null;
       const resolution = video.width && video.height ? `${video.width}×${video.height}` : 'Unknown';
       const hasAudio = streams.some(stream => stream.codec_type === 'audio');
+      let transcription: TranscriptionOutcome = { text: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
+      if (hasAudio) {
+        const audioPath = join(directory, 'audio.mp3');
+        try {
+          await this.extractAudio(filePath, audioPath);
+          transcription = await this.transcribe(audioPath);
+        } catch (error) {
+          transcription = { text: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Audio extraction failed' };
+        }
+      }
       const findings = [{
         analysisId, category: 'MEDIA_TECHNICAL', title: 'Video technical profile',
         explanation: `Hookd verified and inspected the uploaded media. Video stream: ${resolution}; codec: ${video.codec_name ?? 'unknown'}; duration: ${seconds === null ? 'unavailable' : `${seconds}s`}; audio track: ${hasAudio ? 'present' : 'not detected'}.`,
-        recommendation: hasAudio ? 'Technical inspection is complete. Content-level hook, pacing, speech, topic and competitor recommendations require the next intelligence-processing stage.' : 'No audio track was detected. Confirm this is intentional before publishing; content-level recommendations require the next intelligence-processing stage.',
+        recommendation: hasAudio ? 'Technical inspection is complete. Review the transcript evidence when available; hook quality, pacing and competitor comparisons require further analysis.' : 'No audio track was detected. Confirm this is intentional before publishing; content-level recommendations require further analysis.',
         evidence: { width: video.width ?? null, height: video.height ?? null, resolution, videoCodec: video.codec_name ?? null, frameRate: video.avg_frame_rate ?? null, durationSeconds: seconds, hasAudio, fileSizeBytes: file.size, inspectedAt: new Date().toISOString() },
         confidence: 'HIGH' as const, priority: 1,
       }];
+      if (transcription.text) findings.push({
+        analysisId, category: 'SPEECH_TRANSCRIPT', title: 'Spoken content transcript',
+        explanation: `Speech transcription completed with ${transcription.text.trim().split(/\\s+/).filter(Boolean).length} words. The transcript is stored with this analysis for subsequent content understanding.`,
+        recommendation: 'Review the transcript for accuracy. Hook, narrative structure, topic coverage and call-to-action evaluation will be added in the next intelligence stage.',
+        evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1' },
+        confidence: 'MEDIUM' as const, priority: 2,
+      });
       await this.prisma.$transaction([
-        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: 'MEDIA_TECHNICAL' } }),
+        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT'] } } }),
         this.prisma.uploadAnalysisFinding.createMany({ data: findings }),
-        this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null } }),
-        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio } } }),
+        this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
+          status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null,
+          transcriptText: transcription.text, transcriptionStatus: transcription.status,
+        } }),
+        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null } } }),
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
