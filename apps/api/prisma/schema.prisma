@@ -303,6 +303,7 @@ model UploadAnalysis {
   consentAt         DateTime             @map("consent_at") @db.Timestamptz(6)
   assetStorageKey   String?              @map("asset_storage_key") @db.VarChar(512)
   assetExpiresAt    DateTime?            @map("asset_expires_at") @db.Timestamptz(6)
+  uploadedAt        DateTime?            @map("uploaded_at") @db.Timestamptz(6)
   submittedAt       DateTime?            @map("submitted_at") @db.Timestamptz(6)
   completedAt       DateTime?            @map("completed_at") @db.Timestamptz(6)
   failureCode       String?              @map("failure_code") @db.VarChar(80)

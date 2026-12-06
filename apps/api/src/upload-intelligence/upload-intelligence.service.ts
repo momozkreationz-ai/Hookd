@@ -1,4 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { StorageService } from '../storage/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUploadAnalysisDto } from './dto/create-upload-analysis.dto';
 
@@ -7,7 +9,7 @@ const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm
 
 @Injectable()
 export class UploadIntelligenceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService) {}
 
   private async membership(userId: string, workspaceId: string) {
     const member = await this.prisma.workspaceMembership.findUnique({
@@ -37,7 +39,42 @@ export class UploadIntelligenceService {
       workspaceId, actorUserId: userId, action: 'upload_analysis.draft_created', resource: 'upload_analysis',
       resourceId: row.id, metadata: { mimeType: row.mimeType, fileSizeBytes: dto.fileSizeBytes, consentRecorded: true },
     } });
-    return { ...row, fileSizeBytes: row.fileSizeBytes.toString(), nextStep: 'Video transfer and analysis processing will be enabled when storage and analysis workers are connected.' };
+    return { ...row, fileSizeBytes: row.fileSizeBytes.toString(), nextStep: 'Request a short-lived upload URL, transfer the selected video to private storage, then confirm the upload.' };
+  }
+
+
+  async createUploadUrl(userId: string, workspaceId: string, analysisId: string) {
+    await this.membership(userId, workspaceId);
+    const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
+    if (!row) throw new NotFoundException('Upload analysis not found');
+    if (!['DRAFT', 'READY'].includes(row.status) || row.uploadedAt) throw new BadRequestException('This analysis is not accepting another upload');
+    const extension = row.fileName.includes('.') ? row.fileName.split('.').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) : 'video';
+    const key = row.assetStorageKey ?? `workspaces/${workspaceId}/upload-analyses/${analysisId}/${randomUUID()}.${extension || 'video'}`;
+    const signed = await this.storage.createPutUrl({ key, mimeType: row.mimeType, fileSizeBytes: Number(row.fileSizeBytes) });
+    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { assetStorageKey: key, assetExpiresAt: new Date(Date.now() + signed.expiresIn * 1000), status: 'READY' } });
+    await this.prisma.auditLog.create({ data: {
+      workspaceId, actorUserId: userId, action: 'upload_analysis.upload_authorized', resource: 'upload_analysis',
+      resourceId: row.id, metadata: { expiresInSeconds: signed.expiresIn, contentType: row.mimeType, fileSizeBytes: row.fileSizeBytes.toString() },
+    } });
+    return { uploadUrl: signed.url, method: 'PUT', headers: { 'Content-Type': row.mimeType }, expiresInSeconds: signed.expiresIn, analysisId: row.id };
+  }
+
+  async completeUpload(userId: string, workspaceId: string, analysisId: string) {
+    await this.membership(userId, workspaceId);
+    const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
+    if (!row) throw new NotFoundException('Upload analysis not found');
+    if (row.uploadedAt) return { id: row.id, status: 'READY', uploadVerified: true, processing: 'AWAITING_WORKER' };
+    if (row.status !== 'READY' || !row.assetStorageKey) throw new BadRequestException('No active upload is awaiting completion');
+    if (row.assetExpiresAt && row.assetExpiresAt.getTime() < Date.now()) throw new BadRequestException('Upload authorization expired; request a new upload URL');
+    const object = await this.storage.headObject(row.assetStorageKey);
+    if (object.contentLength !== Number(row.fileSizeBytes)) throw new BadRequestException('Uploaded file size does not match the authorized file size');
+    if (object.contentType !== row.mimeType) throw new BadRequestException('Uploaded file type does not match the authorized file type');
+    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) } });
+    await this.prisma.auditLog.create({ data: {
+      workspaceId, actorUserId: userId, action: 'upload_analysis.upload_completed', resource: 'upload_analysis',
+      resourceId: row.id, metadata: { verified: true, contentLength: object.contentLength, contentType: object.contentType },
+    } });
+    return { id: row.id, status: 'READY', uploadVerified: true, processing: 'AWAITING_WORKER', message: 'Video received securely. Analysis processing will begin when the worker pipeline is connected.' };
   }
 
   async list(userId: string, workspaceId: string) {

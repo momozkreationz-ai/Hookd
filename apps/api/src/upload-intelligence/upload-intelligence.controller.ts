@@ -14,6 +14,16 @@ export class UploadIntelligenceController {
     return this.uploads.createDraft(user.sub, workspaceId, dto);
   }
 
+  @Post('workspaces/:workspaceId/analyses/:analysisId/upload-url')
+  createUploadUrl(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('analysisId') analysisId: string) {
+    return this.uploads.createUploadUrl(user.sub, workspaceId, analysisId);
+  }
+
+  @Post('workspaces/:workspaceId/analyses/:analysisId/complete-upload')
+  completeUpload(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('analysisId') analysisId: string) {
+    return this.uploads.completeUpload(user.sub, workspaceId, analysisId);
+  }
+
   @Get('workspaces/:workspaceId/analyses')
   list(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
     return this.uploads.list(user.sub, workspaceId);
