@@ -220,7 +220,7 @@ model YouTubeChannelSnapshot {
 model YouTubeVideo {
   id              String @id @default(uuid()) @db.Uuid
   channelId       String @map("channel_id") @db.Uuid
-  platformId      String @unique @map("platform_id") @db.VarChar(32)
+  platformId      String @map("platform_id") @db.VarChar(32)
   title           String @db.Text
   description     String? @db.Text
   publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
@@ -234,6 +234,7 @@ model YouTubeVideo {
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   channel         YouTubeChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   snapshots       YouTubeVideoSnapshot[]
+  @@unique([channelId, platformId])
   @@index([channelId, publishedAt])
   @@map("youtube_videos")
 }
