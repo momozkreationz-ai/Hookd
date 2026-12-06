@@ -33,8 +33,10 @@ export class VisualFrameExtractorService {
     const names = (await readdir(directory)).filter(name => /^visual-frame-\d+\.jpg$/.test(name)).sort();
     const frames: VisualFrameRecord[] = [];
     for (let index = 0; index < names.length; index += 1) {
+      const fileName = names[index];
+      if (!fileName) continue;
       const storageKey = `workspaces/${workspaceId}/upload-analyses/${analysisId}/visual-frames/frame-${String(index + 1).padStart(2, '0')}.jpg`;
-      await this.storage.putPrivateImage(storageKey, await readFile(join(directory, names[index])));
+      await this.storage.putPrivateImage(storageKey, await readFile(join(directory, fileName)));
       frames.push({
         timestampSeconds: Math.min(durationSeconds, index / sampleRate),
         storageKey, width: Math.min(width || 512, 512),
