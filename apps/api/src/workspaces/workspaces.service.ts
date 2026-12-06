@@ -75,7 +75,8 @@ export class WorkspacesService {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
     if (!user || user.email.toLowerCase() !== invitation.email) throw new ForbiddenException('Sign in with the email address that received the invitation');
     await this.prisma.$transaction(async (tx) => {
-      await tx.workspaceInvitation.updateMany({ where: { id: invitation.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, data: { acceptedAt: new Date() } });
+      const claimed = await tx.workspaceInvitation.updateMany({ where: { id: invitation.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, data: { acceptedAt: new Date() } });
+      if (claimed.count !== 1) throw new UnauthorizedException('Invitation has already been accepted');
       await tx.workspaceMembership.upsert({ where: { workspaceId_userId: { workspaceId: invitation.workspaceId, userId } },
         create: { workspaceId: invitation.workspaceId, userId, role: invitation.role }, update: { role: invitation.role } });
       await tx.auditLog.create({ data: { workspaceId: invitation.workspaceId, actorUserId: userId, action: 'workspace.invitation.accepted', resource: 'workspace_invitation', resourceId: invitation.id } });
