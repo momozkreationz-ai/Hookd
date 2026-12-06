@@ -268,3 +268,67 @@ model YouTubeSyncRun {
   @@index([channelId, createdAt])
   @@map("youtube_sync_runs")
 }
+
+
+enum UploadAnalysisStatus {
+  DRAFT
+  READY
+  QUEUED
+  ANALYZING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum UploadFindingConfidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+model UploadAnalysis {
+  id                String               @id @default(uuid()) @db.Uuid
+  workspaceId       String               @map("workspace_id") @db.Uuid
+  createdByUserId   String               @map("created_by_user_id") @db.Uuid
+  status            UploadAnalysisStatus @default(DRAFT)
+  title             String               @db.VarChar(200)
+  description       String?              @db.Text
+  tags              String[]             @default([])
+  fileName          String               @map("file_name") @db.VarChar(255)
+  mimeType          String               @map("mime_type") @db.VarChar(100)
+  fileSizeBytes     BigInt               @map("file_size_bytes")
+  durationSeconds   Int?                 @map("duration_seconds")
+  consentAt         DateTime             @map("consent_at") @db.Timestamptz(6)
+  assetStorageKey   String?              @map("asset_storage_key") @db.VarChar(512)
+  assetExpiresAt    DateTime?            @map("asset_expires_at") @db.Timestamptz(6)
+  submittedAt       DateTime?            @map("submitted_at") @db.Timestamptz(6)
+  completedAt       DateTime?            @map("completed_at") @db.Timestamptz(6)
+  failureCode       String?              @map("failure_code") @db.VarChar(80)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy         User                 @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+  findings          UploadAnalysisFinding[]
+
+  @@index([workspaceId, createdAt])
+  @@index([createdByUserId, createdAt])
+  @@index([workspaceId, status, createdAt])
+  @@map("upload_analyses")
+}
+
+model UploadAnalysisFinding {
+  id             String                  @id @default(uuid()) @db.Uuid
+  analysisId     String                  @map("analysis_id") @db.Uuid
+  category       String                  @db.VarChar(60)
+  title          String                  @db.VarChar(180)
+  explanation    String                  @db.Text
+  recommendation String                  @db.Text
+  evidence       Json                    @default("{}")
+  confidence     UploadFindingConfidence @default(LOW)
+  priority       Int                     @default(3)
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  analysis       UploadAnalysis          @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, priority])
+  @@map("upload_analysis_findings")
+}
