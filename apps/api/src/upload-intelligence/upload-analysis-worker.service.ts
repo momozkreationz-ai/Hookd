@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Worker, Job } from 'bullmq';
+import { Prisma } from '@prisma/client';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -121,18 +122,18 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
           transcription = { text: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Audio extraction failed' };
         }
       }
-      const findings = [{
+      const findings: Prisma.UploadAnalysisFindingCreateManyInput[] = [{
         analysisId, category: 'MEDIA_TECHNICAL', title: 'Video technical profile',
         explanation: `Hookd verified and inspected the uploaded media. Video stream: ${resolution}; codec: ${video.codec_name ?? 'unknown'}; duration: ${seconds === null ? 'unavailable' : `${seconds}s`}; audio track: ${hasAudio ? 'present' : 'not detected'}.`,
         recommendation: hasAudio ? 'Technical inspection is complete. Review the transcript evidence when available; hook quality, pacing and competitor comparisons require further analysis.' : 'No audio track was detected. Confirm this is intentional before publishing; content-level recommendations require further analysis.',
-        evidence: { width: video.width ?? null, height: video.height ?? null, resolution, videoCodec: video.codec_name ?? null, frameRate: video.avg_frame_rate ?? null, durationSeconds: seconds, hasAudio, fileSizeBytes: file.size, inspectedAt: new Date().toISOString() },
+        evidence: { width: video.width ?? null, height: video.height ?? null, resolution, videoCodec: video.codec_name ?? null, frameRate: video.avg_frame_rate ?? null, durationSeconds: seconds, hasAudio, fileSizeBytes: file.size, inspectedAt: new Date().toISOString() } as Prisma.InputJsonObject,
         confidence: 'HIGH' as const, priority: 1,
       }];
       if (transcription.text) findings.push({
         analysisId, category: 'SPEECH_TRANSCRIPT', title: 'Spoken content transcript',
         explanation: `Speech transcription completed with ${transcription.text.trim().split(/\\s+/).filter(Boolean).length} words. The transcript is stored with this analysis for subsequent content understanding.`,
         recommendation: 'Review the transcript for accuracy. Hook, narrative structure, topic coverage and call-to-action evaluation will be added in the next intelligence stage.',
-        evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1' },
+        evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1' } as Prisma.InputJsonObject,
         confidence: 'MEDIUM' as const, priority: 2,
       });
       await this.prisma.$transaction([
