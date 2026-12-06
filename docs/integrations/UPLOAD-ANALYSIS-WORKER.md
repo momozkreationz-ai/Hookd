@@ -19,7 +19,7 @@ Hookd runs media inspection as a separate worker process so API requests do not 
 5. It stores a technical media profile (dimensions, codec, frame rate, duration and audio-track presence), audit events and the terminal status.
 6. Temporary files are removed in a finally block. BullMQ retries transient failures up to three attempts.
 
-The first worker release performs **technical media inspection only**. It does not yet understand spoken language, identify hooks or scenes, assess pacing, compare competitors, inspect thumbnails, or generate creative recommendations. Those capabilities require subsequent speech/vision and creator-intelligence stages. A COMPLETED status means this technical inspection stage completed, not that the full Upload Intelligence product is complete.
+The worker performs technical media inspection and, when optional transcription is configured, stores a transcript and derives limited transcript-only evidence signals. These include the opening spoken segment, possible explicit call-to-action phrases and recurring terms. They are deterministic heuristics with LOW confidence: they do not judge hook quality, infer audience response, establish topic/search intent, inspect visual CTAs, assess pacing or compare competitors. A COMPLETED status means the configured processing stages completed, not that the full Upload Intelligence product is complete.
 
 ## Deployment
 
