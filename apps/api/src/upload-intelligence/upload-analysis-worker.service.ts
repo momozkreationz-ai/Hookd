@@ -12,8 +12,9 @@ import { deriveTranscriptSignals } from './transcript-signals';
 
 interface ProbeStream { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; }
 interface ProbeResult { format?: { duration?: string }; streams?: ProbeStream[]; }
-interface TranscriptionResult { text?: string; }
-interface TranscriptionOutcome { text: string | null; status: 'SUCCEEDED' | 'SKIPPED' | 'FAILED'; reason?: string; }
+interface TranscriptionSegment { start: number; end: number; text: string; }
+interface TranscriptionResult { text?: string; segments?: TranscriptionSegment[]; }
+interface TranscriptionOutcome { text: string | null; segments: TranscriptionSegment[] | null; status: 'SUCCEEDED' | 'SKIPPED' | 'FAILED'; reason?: string; }
 
 @Injectable()
 export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestroy {
@@ -69,7 +70,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
 
   private async transcribe(audioPath: string): Promise<TranscriptionOutcome> {
     const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) return { text: null, status: 'SKIPPED', reason: 'OPENAI_API_KEY is not configured' };
+    if (!apiKey) return { text: null, segments: null, status: 'SKIPPED', reason: 'OPENAI_API_KEY is not configured' };
     try {
       const audioInfo = await stat(audioPath);
       if (audioInfo.size === 0) return { text: null, status: 'SKIPPED', reason: 'No audio stream was extracted' };
@@ -78,6 +79,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const form = new FormData();
       form.append('file', new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' }), 'audio.mp3');
       form.append('model', process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1');
+      form.append('response_format', 'verbose_json');
       const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
         method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form,
       });
@@ -88,7 +90,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const result = await response.json() as TranscriptionResult;
       const text = result.text?.trim();
       if (!text) return { text: null, status: 'SKIPPED', reason: 'Provider returned an empty transcript' };
-      return { text, status: 'SUCCEEDED' };
+      return { text, segments: Array.isArray(result.segments) ? result.segments.filter(segment => Number.isFinite(segment.start) && Number.isFinite(segment.end) && segment.end >= segment.start && typeof segment.text === 'string').map(segment => ({ start: segment.start, end: segment.end, text: segment.text.slice(0, 2000) })) : null, status: 'SUCCEEDED' };
     } catch (error) {
       return { text: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Transcription request failed' };
     }
@@ -134,7 +136,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         analysisId, category: 'SPEECH_TRANSCRIPT', title: 'Spoken content transcript',
         explanation: `Speech transcription completed with ${transcription.text.trim().split(/\\s+/).filter(Boolean).length} words. The transcript is stored with this analysis for subsequent content understanding.`,
         recommendation: 'Review the transcript for accuracy. Hook, narrative structure, topic coverage and call-to-action evaluation will be added in the next intelligence stage.',
-        evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1' } as Prisma.InputJsonObject,
+        evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1', timedSegmentCount: transcription.segments?.length ?? 0 } as Prisma.InputJsonObject,
         confidence: 'MEDIUM' as const, priority: 2,
       });
       if (transcription.text) {
@@ -151,7 +153,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         this.prisma.uploadAnalysisFinding.createMany({ data: findings }),
         this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
           status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null,
-          transcriptText: transcription.text, transcriptionStatus: transcription.status,
+          transcriptText: transcription.text, transcriptSegments: transcription.segments ? transcription.segments as Prisma.InputJsonValue : Prisma.JsonNull, transcriptionStatus: transcription.status,
         } }),
         this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null } } }),
       ]);
