@@ -312,6 +312,7 @@ model UploadAnalysis {
   assetExpiresAt    DateTime?            @map("asset_expires_at") @db.Timestamptz(6)
   uploadedAt        DateTime?            @map("uploaded_at") @db.Timestamptz(6)
   transcriptText    String?              @map("transcript_text") @db.Text
+  transcriptSegments Json?               @map("transcript_segments")
   transcriptionStatus UploadTranscriptionStatus @default(NOT_STARTED) @map("transcription_status")
   submittedAt       DateTime?            @map("submitted_at") @db.Timestamptz(6)
   completedAt       DateTime?            @map("completed_at") @db.Timestamptz(6)
