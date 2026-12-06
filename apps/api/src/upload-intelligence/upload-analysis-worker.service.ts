@@ -141,6 +141,13 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1', timedSegmentCount: transcription.segments?.length ?? 0 } as Prisma.InputJsonObject,
         confidence: 'MEDIUM' as const, priority: 2,
       });
+      if (extractedFrames.length) findings.push({
+        analysisId, category: 'VISUAL_KEYFRAMES', title: 'Representative visual frames extracted',
+        explanation: `Hookd sampled ${extractedFrames.length} evenly spaced frames from the uploaded video and stored them privately for subsequent visual review.`,
+        recommendation: 'Review the sampled frames for visual context, on-screen text, scene variety and thumbnail candidates. This release extracts frames but does not yet interpret their visual content.',
+        evidence: { frameCount: extractedFrames.length, timestampsSeconds: extractedFrames.map(frame => frame.timestampSeconds), sampling: 'evenly_spaced_max_12', imageWidthLimit: 512 },
+        confidence: 'HIGH' as const, priority: 3,
+      });
       if (transcription.text) {
         for (const signal of deriveTranscriptSignals(transcription.text)) {
           findings.push({
