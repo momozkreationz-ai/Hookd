@@ -5,8 +5,9 @@ import { AuthModule } from './auth/auth.module';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
+import { YouTubeModule } from './youtube/youtube.module';
 @Module({
-  imports: [PrismaModule, HealthModule, AuthModule, WorkspacesModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }])],
+  imports: [PrismaModule, HealthModule, AuthModule, WorkspacesModule, YouTubeModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }])],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}
