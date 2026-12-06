@@ -1,0 +1,30 @@
+# Upload analysis worker
+
+Hookd runs media inspection as a separate worker process so API requests do not wait for video processing.
+
+## Runtime services
+
+- API service: `node dist/main.js`
+- Worker service: `node dist/worker.js`
+- Both services use the same API image and must share `DATABASE_URL`, `REDIS_URL`, and private object-storage credentials.
+- The worker image includes FFmpeg/ffprobe. The API service does not start a queue consumer.
+- Set `UPLOAD_WORKER_CONCURRENCY` conservatively; default is 1 because video downloads and probing are memory/disk intensive.
+
+## Processing lifecycle
+
+1. The API verifies the uploaded object's server-side size and content type.
+2. It records the upload and enqueues one BullMQ job keyed by analysis ID.
+3. The worker downloads the object from the private bucket to a mode-0600 temporary file.
+4. It checks the downloaded byte count against the authorized size and invokes ffprobe without a shell.
+5. It stores a technical media profile (dimensions, codec, frame rate, duration and audio-track presence), audit events and the terminal status.
+6. Temporary files are removed in a finally block. BullMQ retries transient failures up to three attempts.
+
+The first worker release performs **technical media inspection only**. It does not yet understand spoken language, identify hooks or scenes, assess pacing, compare competitors, inspect thumbnails, or generate creative recommendations. Those capabilities require subsequent speech/vision and creator-intelligence stages. A COMPLETED status means this technical inspection stage completed, not that the full Upload Intelligence product is complete.
+
+## Deployment
+
+Create a dedicated worker service from the API Dockerfile and override its start command to `node dist/worker.js`. Configure Redis and all private storage variables on both API and worker services. Ensure the worker service has sufficient ephemeral disk for one source video up to the current 2 GB upload limit. Keep the bucket private.
+
+Required variables: `DATABASE_URL`, `REDIS_URL`, `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY`. Optional: `UPLOAD_WORKER_CONCURRENCY`, `FFPROBE_PATH`.
+
+The 24-hour `assetExpiresAt` value is metadata only at this stage. A scheduled deletion/retention worker is still required; no automatic object deletion is claimed by this release.

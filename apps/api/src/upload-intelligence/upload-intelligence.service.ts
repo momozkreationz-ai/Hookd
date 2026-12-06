@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { AnalysisQueueService } from '../analysis-queue/analysis-queue.service';
 import { StorageService } from '../storage/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUploadAnalysisDto } from './dto/create-upload-analysis.dto';
@@ -9,7 +10,7 @@ const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm
 
 @Injectable()
 export class UploadIntelligenceService {
-  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly queue: AnalysisQueueService) {}
 
   private async membership(userId: string, workspaceId: string) {
     const member = await this.prisma.workspaceMembership.findUnique({
@@ -63,18 +64,27 @@ export class UploadIntelligenceService {
     await this.membership(userId, workspaceId);
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
     if (!row) throw new NotFoundException('Upload analysis not found');
-    if (row.uploadedAt) return { id: row.id, status: 'READY', uploadVerified: true, processing: 'AWAITING_WORKER' };
+    if (row.status === 'COMPLETED') return { id: row.id, status: 'COMPLETED', uploadVerified: true, processing: 'COMPLETED' };
+    if (row.status === 'QUEUED' || row.status === 'ANALYZING') return { id: row.id, status: row.status, uploadVerified: true, processing: row.status };
+    if (row.uploadedAt && row.status === 'READY') {
+      await this.queue.enqueue(row.id);
+      await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'QUEUED' } });
+      return { id: row.id, status: 'QUEUED', uploadVerified: true, processing: 'QUEUED' };
+    }
+    if (row.uploadedAt) throw new BadRequestException('This upload has already been processed or failed; create a new analysis to retry');
     if (row.status !== 'READY' || !row.assetStorageKey) throw new BadRequestException('No active upload is awaiting completion');
     if (row.assetExpiresAt && row.assetExpiresAt.getTime() < Date.now()) throw new BadRequestException('Upload authorization expired; request a new upload URL');
     const object = await this.storage.headObject(row.assetStorageKey);
     if (object.contentLength !== Number(row.fileSizeBytes)) throw new BadRequestException('Uploaded file size does not match the authorized file size');
     if (object.contentType !== row.mimeType) throw new BadRequestException('Uploaded file type does not match the authorized file type');
     await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) } });
+    await this.queue.enqueue(row.id);
+    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'QUEUED', submittedAt: new Date() } });
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.upload_completed', resource: 'upload_analysis',
-      resourceId: row.id, metadata: { verified: true, contentLength: object.contentLength, contentType: object.contentType },
+      resourceId: row.id, metadata: { verified: true, queued: true, contentLength: object.contentLength, contentType: object.contentType },
     } });
-    return { id: row.id, status: 'READY', uploadVerified: true, processing: 'AWAITING_WORKER', message: 'Video received securely. Analysis processing will begin when the worker pipeline is connected.' };
+    return { id: row.id, status: 'QUEUED', uploadVerified: true, processing: 'QUEUED', message: 'Video received securely and queued for technical media inspection.' };
   }
 
   async list(userId: string, workspaceId: string) {
