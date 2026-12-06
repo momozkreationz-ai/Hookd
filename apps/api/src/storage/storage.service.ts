@@ -46,7 +46,6 @@ export class StorageService {
       Key: input.key,
       ContentType: input.mimeType,
       ContentLength: input.fileSizeBytes,
-      Metadata: { purpose: 'hookd-upload-analysis' },
     });
     const url = await getSignedUrl(this.getClient(), command, { expiresIn });
     return { url, expiresIn };
