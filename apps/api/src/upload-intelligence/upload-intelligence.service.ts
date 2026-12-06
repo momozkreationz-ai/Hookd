@@ -64,11 +64,14 @@ export class UploadIntelligenceService {
     await this.membership(userId, workspaceId);
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
     if (!row) throw new NotFoundException('Upload analysis not found');
-    if (row.uploadedAt) {
+    if (row.status === 'COMPLETED') return { id: row.id, status: 'COMPLETED', uploadVerified: true, processing: 'COMPLETED' };
+    if (row.status === 'QUEUED' || row.status === 'ANALYZING') return { id: row.id, status: row.status, uploadVerified: true, processing: row.status };
+    if (row.uploadedAt && row.status === 'READY') {
       await this.queue.enqueue(row.id);
       await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'QUEUED' } });
       return { id: row.id, status: 'QUEUED', uploadVerified: true, processing: 'QUEUED' };
     }
+    if (row.uploadedAt) throw new BadRequestException('This upload has already been processed or failed; create a new analysis to retry');
     if (row.status !== 'READY' || !row.assetStorageKey) throw new BadRequestException('No active upload is awaiting completion');
     if (row.assetExpiresAt && row.assetExpiresAt.getTime() < Date.now()) throw new BadRequestException('Upload authorization expired; request a new upload URL');
     const object = await this.storage.headObject(row.assetStorageKey);
