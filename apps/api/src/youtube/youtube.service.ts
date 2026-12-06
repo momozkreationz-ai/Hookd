@@ -50,16 +50,16 @@ export class YouTubeService {
   async getAuthorizationUrl(userId: string, workspaceId: string) {
     await this.membership(userId, workspaceId);
     const state = randomBytes(32).toString('base64url');
-    await this.prisma.youtubeOAuthState.create({ data: { stateHash: hash(state), userId, workspaceId, expiresAt: new Date(Date.now() + 10 * 60 * 1000) } });
+    await this.prisma.youTubeOAuthState.create({ data: { stateHash: hash(state), userId, workspaceId, expiresAt: new Date(Date.now() + 10 * 60 * 1000) } });
     const client = this.oauth();
     return { authorizationUrl: client.generateAuthUrl({ access_type: 'offline', prompt: 'consent', include_granted_scopes: true, scope: SCOPES, state }) };
   }
   async handleOAuthCallback(code: string, state: string, error?: string) {
     if (error) throw new UnauthorizedException('Google authorization was not granted');
     if (!code || !state) throw new BadRequestException('OAuth code and state are required');
-    const stateRecord = await this.prisma.youtubeOAuthState.findUnique({ where: { stateHash: hash(state) } });
+    const stateRecord = await this.prisma.youTubeOAuthState.findUnique({ where: { stateHash: hash(state) } });
     if (!stateRecord || stateRecord.consumedAt || stateRecord.expiresAt <= new Date()) throw new UnauthorizedException('YouTube authorization state is invalid or expired');
-    const claimed = await this.prisma.youtubeOAuthState.updateMany({ where: { id: stateRecord.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
+    const claimed = await this.prisma.youTubeOAuthState.updateMany({ where: { id: stateRecord.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
     if (claimed.count !== 1) throw new UnauthorizedException('YouTube authorization state has already been used');
     const client = this.oauth();
     const { tokens } = await client.getToken(code);
@@ -71,7 +71,7 @@ export class YouTubeService {
     const channel = channelResponse.data.items?.[0];
     if (!channel?.id) throw new BadRequestException('The authorized Google account does not have an accessible YouTube channel');
     const expiresAt = tokens.expiry_date ? new Date(tokens.expiry_date) : null;
-    const credential = await this.prisma.youtubeCredential.upsert({
+    const credential = await this.prisma.youTubeCredential.upsert({
       where: { workspaceId: stateRecord.workspaceId },
       create: {
         workspaceId: stateRecord.workspaceId, connectedByUserId: stateRecord.userId, googleAccountEmail: account.data.email ?? null,
