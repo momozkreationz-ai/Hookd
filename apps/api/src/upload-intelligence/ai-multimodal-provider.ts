@@ -4,6 +4,7 @@ export interface AiMultimodalProvider {
   complete(input: {
     apiKey: string;
     model: string;
+    systemPrompt: string;
     maxOutputTokens: number;
     schema: Record<string, unknown>;
     content: Array<Record<string, unknown>>;
@@ -33,7 +34,7 @@ export class OpenAiMultimodalProvider implements AiMultimodalProvider {
         temperature: 0.2,
         max_tokens: input.maxOutputTokens,
         response_format: { type: 'json_schema', json_schema: { name: 'hookd_video_insights', strict: true, schema: input.schema } },
-        messages: [{ role: 'user', content: input.content }],
+        messages: [{ role: 'system', content: input.systemPrompt }, { role: 'user', content: input.content }],
       }),
       signal: AbortSignal.timeout(90_000),
     });
