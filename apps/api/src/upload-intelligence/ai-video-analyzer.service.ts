@@ -41,6 +41,8 @@ const CATEGORIES = new Set<AiFinding['category']>([
 export class AiVideoAnalyzerService {
   private readonly logger = new Logger(AiVideoAnalyzerService.name);
 
+  constructor(private readonly provider: OpenAiMultimodalProvider) {}
+
   async analyze(input: {
     consented: boolean;
     title: string;
@@ -134,8 +136,8 @@ export class AiVideoAnalyzerService {
     try {
       const completion = await this.provider.complete({ apiKey, model, maxOutputTokens, schema, content });
       const findings = this.validateFindings((completion.output as { findings?: unknown }).findings, input.durationSeconds, frames.map(frame => frame.timestampSeconds));
-      const inputTokens = Number.isInteger(payload.usage?.prompt_tokens) ? payload.usage!.prompt_tokens! : null;
-      const outputTokens = Number.isInteger(payload.usage?.completion_tokens) ? payload.usage!.completion_tokens! : null;
+      const inputTokens = completion.inputTokens;
+      const outputTokens = completion.outputTokens;
       const actualCost = inputTokens !== null && outputTokens !== null
         ? (inputTokens * inputRate + outputTokens * outputRate) / 1_000_000
         : estimatedCost;
