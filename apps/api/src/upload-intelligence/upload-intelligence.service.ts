@@ -78,9 +78,16 @@ export class UploadIntelligenceService {
     if (object.contentLength !== Number(row.fileSizeBytes)) throw new BadRequestException('Uploaded file size does not match the authorized file size');
     if (object.contentType !== row.mimeType) throw new BadRequestException('Uploaded file type does not match the authorized file type');
     const retentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
-    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + retentionHours * 60 * 60 * 1000) } });
+    const markedUploaded = await this.prisma.uploadAnalysis.updateMany({
+      where: { id: row.id, workspaceId, status: 'READY', uploadedAt: null },
+      data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + retentionHours * 60 * 60 * 1000) },
+    });
+    if (markedUploaded.count === 0) throw new BadRequestException('This upload is no longer awaiting completion');
     await this.queue.enqueue(row.id);
-    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'QUEUED', submittedAt: new Date() } });
+    await this.prisma.uploadAnalysis.updateMany({
+      where: { id: row.id, status: 'READY', uploadedAt: { not: null } },
+      data: { status: 'QUEUED', submittedAt: new Date() },
+    });
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.upload_completed', resource: 'upload_analysis',
       resourceId: row.id, metadata: { verified: true, queued: true, contentLength: object.contentLength, contentType: object.contentType },
