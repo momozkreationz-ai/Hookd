@@ -72,11 +72,23 @@ export class CreatorMarketIntelligenceService {
       hiddenSubscriberCount: Boolean(c.statistics?.hiddenSubscriberCount),
       candidateReason: reasons.get(c.id!) ?? cleanQuery,
     }));
+    const queryTerms = cleanQuery.toLowerCase().split(/\\s+/).filter(term => term.length > 2);
+    const rankedCandidates = candidates.map(candidate => {
+      const metadata = `${candidate.title} ${candidate.description}`.toLowerCase();
+      const matchedTerms = queryTerms.filter(term => metadata.includes(term));
+      const topicRelevance = queryTerms.length ? matchedTerms.length / queryTerms.length : 0;
+      const activity = candidate.videoCount > 0 ? Math.min(1, Math.log10(candidate.videoCount + 1) / 2) : 0;
+      const publicScale = Math.min(1, Math.log10(candidate.viewCount + 1) / 8);
+      const scoreComponents = { topicRelevance: Number((topicRelevance * 60).toFixed(1)),
+        channelActivity: Number((activity * 20).toFixed(1)), publicPerformanceScale: Number((publicScale * 20).toFixed(1)) };
+      return { ...candidate, matchedQueryTerms: matchedTerms,
+        candidateScore: Number(Object.values(scoreComponents).reduce((sum, score) => sum + score, 0).toFixed(1)), scoreComponents };
+    }).sort((a,b)=>b.candidateScore-a.candidateScore).slice(0,20);
     const record = await this.saveResearch(workspaceId, userId, 'COMPETITORS', cleanQuery, {
-      candidates, quotaUnits, coverage: candidates.length >= 10 ? 'partial_sample' : 'limited_sample',
+      candidates: rankedCandidates, quotaUnits, coverage: rankedCandidates.length >= 10 ? 'partial_sample' : 'limited_sample',
       source: 'YouTube Data API v3 search.list + channels.list', collectedAt: new Date().toISOString(),
     });
-    return { researchId: record.id, query: cleanQuery, candidates, quotaUnits, coverage: candidates.length >= 10 ? 'partial_sample' : 'limited_sample',
+    return { researchId: record.id, query: cleanQuery, candidates: rankedCandidates, quotaUnits, coverage: rankedCandidates.length >= 10 ? 'partial_sample' : 'limited_sample',
       limitations: ['Candidates are public-channel matches, not verified direct competitors.', 'Subscriber and lifetime view counts are public channel metadata and may be hidden or delayed.', 'YouTube search results are relevance-ranked and do not represent the complete market.'] };
   }
 
