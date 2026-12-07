@@ -73,8 +73,9 @@ export class UploadOutcomeTrackingService implements OnModuleInit, OnModuleDestr
 
         orderBy: { id: 'asc' },
       });
-      if (!rows.length) break;
-      cursor = rows[rows.length - 1].id;
+      const lastRow = rows.at(-1);
+      if (!lastRow) break;
+      cursor = lastRow.id;
       checked += rows.length;
       for (let offset = 0; offset < rows.length; offset += MAX_VIDEO_IDS_PER_REQUEST) {
         const batch = rows.slice(offset, offset + MAX_VIDEO_IDS_PER_REQUEST);
