@@ -135,7 +135,7 @@ export class AiVideoAnalyzerService {
 
     try {
       const completion = await this.provider.complete({ apiKey, model, maxOutputTokens, schema, content });
-      const findings = this.validateFindings((completion.output as { findings?: unknown }).findings, input.durationSeconds, frames.map(frame => frame.timestampSeconds));
+      const findings = this.validateFindings((completion.output as { findings?: unknown }).findings, input.durationSeconds, frames.map(frame => frame.timestampSeconds), input.transcript);
       const inputTokens = completion.inputTokens;
       const outputTokens = completion.outputTokens;
       const actualCost = inputTokens !== null && outputTokens !== null
@@ -158,7 +158,7 @@ export class AiVideoAnalyzerService {
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
   }
 
-  private validateFindings(raw: unknown, durationSeconds: number | null, frameTimestamps: number[]): AiFinding[] {
+  private validateFindings(raw: unknown, durationSeconds: number | null, frameTimestamps: number[], transcript: string | null): AiFinding[] {
     if (!Array.isArray(raw)) return [];
     return raw.slice(0, 8).flatMap((item): AiFinding[] => {
       if (!item || typeof item !== 'object') return [];
@@ -168,15 +168,19 @@ export class AiVideoAnalyzerService {
       if (!['LOW', 'MEDIUM', 'HIGH'].includes(String(value.confidence))) return [];
       const rawEvidence = value.evidence && typeof value.evidence === 'object' ? value.evidence as Record<string, unknown> : {};
       const evidence: AiFinding['evidence'] = {};
-      if (typeof rawEvidence.transcriptQuote === 'string') evidence.transcriptQuote = rawEvidence.transcriptQuote.slice(0, 400);
-      if (typeof rawEvidence.visualObservation === 'string') evidence.visualObservation = rawEvidence.visualObservation.slice(0, 500);
+      if (typeof rawEvidence.transcriptQuote === 'string' && transcript) {
+        const quote = rawEvidence.transcriptQuote.trim().slice(0, 400);
+        const normalize = (value: string) => value.toLocaleLowerCase().replace(/\\s+/g, ' ').trim();
+        if (quote && normalize(transcript).includes(normalize(quote))) evidence.transcriptQuote = quote;
+      }
       if (Array.isArray(rawEvidence.timestampsSeconds)) {
         evidence.timestampsSeconds = rawEvidence.timestampsSeconds
           .filter((time): time is number => typeof time === 'number' && Number.isFinite(time) && time >= 0 && (durationSeconds === null || time <= durationSeconds))
           .filter(time => frameTimestamps.some(frameTime => Math.abs(frameTime - time) <= 2))
           .slice(0, 4);
       }
-      if (!evidence.transcriptQuote && !evidence.visualObservation && !evidence.timestampsSeconds?.length) return [];
+      if (typeof rawEvidence.visualObservation === 'string' && evidence.timestampsSeconds?.length) evidence.visualObservation = rawEvidence.visualObservation.slice(0, 500);
+      if (!evidence.transcriptQuote && !evidence.visualObservation) return [];
       return [{
         category: value.category as AiFinding['category'],
         title: value.title.slice(0, 180),
