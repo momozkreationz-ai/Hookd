@@ -152,7 +152,6 @@ export class UploadIntelligenceService {
     if (row.status === 'COMPLETED') return { id: row.id, status: 'COMPLETED', uploadVerified: true, processing: 'COMPLETED' };
     if (row.status === 'QUEUED' || row.status === 'ANALYZING') return { id: row.id, status: row.status, uploadVerified: true, processing: row.status };
     if (row.uploadedAt && row.status === 'READY') {
-      await this.queue.enqueue(row.id);
       const queued = await this.prisma.uploadAnalysis.updateMany({
         where: { id: row.id, status: 'READY', uploadedAt: { not: null } },
         data: { status: 'QUEUED' },
@@ -161,6 +160,12 @@ export class UploadIntelligenceService {
         const current = await this.prisma.uploadAnalysis.findUnique({ where: { id: row.id }, select: { status: true } });
         const status = current?.status ?? 'CANCELLED';
         return { id: row.id, status, uploadVerified: true, processing: status };
+      }
+      try {
+        await this.queue.enqueue(row.id);
+      } catch (error) {
+        await this.prisma.uploadAnalysis.updateMany({ where: { id: row.id, status: 'QUEUED' }, data: { status: 'READY' } });
+        throw error;
       }
       return { id: row.id, status: 'QUEUED', uploadVerified: true, processing: 'QUEUED' };
     }
@@ -177,11 +182,18 @@ export class UploadIntelligenceService {
       data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + retentionHours * 60 * 60 * 1000), multipartUploadId: null, multipartPartSizeBytes: null },
     });
     if (markedUploaded.count === 0) throw new BadRequestException('This upload is no longer awaiting completion');
-    await this.queue.enqueue(row.id);
     const queued = await this.prisma.uploadAnalysis.updateMany({
       where: { id: row.id, status: 'READY', uploadedAt: { not: null } },
       data: { status: 'QUEUED', submittedAt: new Date() },
     });
+    if (queued.count === 1) {
+      try {
+        await this.queue.enqueue(row.id);
+      } catch (error) {
+        await this.prisma.uploadAnalysis.updateMany({ where: { id: row.id, status: 'QUEUED' }, data: { status: 'READY' } });
+        throw error;
+      }
+    }
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.upload_completed', resource: 'upload_analysis',
       resourceId: row.id, metadata: { verified: true, queued: queued.count === 1, contentLength: object.contentLength, contentType: object.contentType },
