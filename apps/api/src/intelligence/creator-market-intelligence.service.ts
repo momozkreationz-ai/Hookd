@@ -72,7 +72,7 @@ export class CreatorMarketIntelligenceService {
       hiddenSubscriberCount: Boolean(c.statistics?.hiddenSubscriberCount),
       candidateReason: reasons.get(c.id!) ?? cleanQuery,
     }));
-    const queryTerms = cleanQuery.toLowerCase().split(/\\s+/).filter(term => term.length > 2);
+    const queryTerms = cleanQuery.toLowerCase().split(/\s+/).filter(term => term.length > 2);
     const rankedCandidates = candidates.map(candidate => {
       const metadata = `${candidate.title} ${candidate.description}`.toLowerCase();
       const matchedTerms = queryTerms.filter(term => metadata.includes(term));
@@ -186,7 +186,7 @@ export class CreatorMarketIntelligenceService {
         collectedVideos++;
         const target = published >= currentStart ? current : previous;
         const title = item.snippet?.title ?? '';
-        const words = new Set(title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\\s]/g,' ').split(/\\s+/).filter(w=>w.length>=3&&!stop.has(w)&&!/^\\d+$/.test(w)));
+        const words = new Set(title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g,' ').split(/\s+/).filter(w=>w.length>=3&&!stop.has(w)&&!/^\d+$/.test(w)));
         for (const word of words) {
           const value = target.get(word) ?? { videos:new Set<string>(), views:0, examples:[], channels:new Set<string>() };
           value.videos.add(id); value.channels.add(channelId); value.views += stats.get(id) ?? 0;
