@@ -1,0 +1,25 @@
+import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+
+export class CreatorIdeaBriefDto {
+  @IsString() @MinLength(8) @MaxLength(1200)
+  idea!: string;
+
+  @IsOptional() @IsString() @MaxLength(800)
+  interests?: string;
+
+  @IsOptional() @IsString() @MaxLength(800)
+  skills?: string;
+
+  @IsOptional() @IsString() @MaxLength(800)
+  intendedAudience?: string;
+
+  @IsOptional() @IsString() @MaxLength(500)
+  goals?: string;
+
+  @IsOptional() @IsArray() @ArrayMaxSize(5)
+  @IsString({ each: true })
+  preferredFormats?: string[];
+
+  @IsOptional() @IsString() @MaxLength(800)
+  constraints?: string;
+}
