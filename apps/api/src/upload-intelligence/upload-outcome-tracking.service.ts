@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Prisma, UploadAnalysis } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { Queue, Worker } from 'bullmq';
 import { google } from 'googleapis';
 import { PrismaService } from '../prisma/prisma.service';
@@ -60,10 +60,11 @@ export class UploadOutcomeTrackingService implements OnModuleInit, OnModuleDestr
         where: {
           status: 'COMPLETED',
           publishedVideoId: { not: null },
+          ...(cursor ? { id: { gt: cursor } } : {}),
           OR: [{ outcomeCapturedAt: null }, { outcomeCapturedAt: { lte: cutoff } }],
         },
         take: BATCH_SIZE,
-        ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+
         orderBy: { id: 'asc' },
       });
       if (!rows.length) break;
