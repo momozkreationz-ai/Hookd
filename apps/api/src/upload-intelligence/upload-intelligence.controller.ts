@@ -2,6 +2,8 @@ import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
 import { CreateUploadAnalysisDto } from './dto/create-upload-analysis.dto';
+import { UploadFindingFeedbackDto } from './dto/upload-finding-feedback.dto';
+import { RecordUploadOutcomeDto } from './dto/record-upload-outcome.dto';
 import { UploadIntelligenceService } from './upload-intelligence.service';
 
 @Controller('upload-intelligence')
@@ -32,6 +34,17 @@ export class UploadIntelligenceController {
   @Get('workspaces/:workspaceId/analyses/:analysisId')
   get(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('analysisId') analysisId: string) {
     return this.uploads.get(user.sub, workspaceId, analysisId);
+  }
+
+
+  @Post('workspaces/:workspaceId/analyses/:analysisId/findings/:findingId/feedback')
+  feedback(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('analysisId') analysisId: string, @Param('findingId') findingId: string, @Body() dto: UploadFindingFeedbackDto) {
+    return this.uploads.submitFindingFeedback(user.sub, workspaceId, analysisId, findingId, dto);
+  }
+
+  @Post('workspaces/:workspaceId/analyses/:analysisId/outcome')
+  outcome(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('analysisId') analysisId: string, @Body() dto: RecordUploadOutcomeDto) {
+    return this.uploads.recordPublishedOutcome(user.sub, workspaceId, analysisId, dto);
   }
 
   @Post('workspaces/:workspaceId/analyses/:analysisId/cancel')

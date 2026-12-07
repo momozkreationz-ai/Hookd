@@ -39,6 +39,7 @@ model User {
   youtubeOAuthStates YouTubeOAuthState[]
   youtubeCredentials YouTubeCredential[]
   uploadAnalyses UploadAnalysis[]
+  uploadFindingFeedback UploadAnalysisFindingFeedback[]
   creatorResearchRecords CreatorResearchRecord[]
 
   @@map("users")
@@ -86,6 +87,7 @@ model Workspace {
   youtubeChannels YouTubeChannel[]
   youtubeSyncRuns YouTubeSyncRun[]
   uploadAnalyses UploadAnalysis[]
+  uploadFindingFeedback UploadAnalysisFindingFeedback[]
   creatorResearchRecords CreatorResearchRecord[]
   @@index([status, createdAt])
   @@map("workspaces")
@@ -339,11 +341,17 @@ model UploadAnalysis {
   submittedAt       DateTime?            @map("submitted_at") @db.Timestamptz(6)
   completedAt       DateTime?            @map("completed_at") @db.Timestamptz(6)
   failureCode       String?              @map("failure_code") @db.VarChar(80)
+  publishedVideoId  String?              @map("published_video_id") @db.VarChar(32)
+  publishedVideoUrl String?              @map("published_video_url") @db.VarChar(500)
+  publishedAt       DateTime?            @map("published_at") @db.Timestamptz(6)
+  outcomeSnapshots  Json?                @map("outcome_snapshots")
+  outcomeCapturedAt DateTime?            @map("outcome_captured_at") @db.Timestamptz(6)
   createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
   workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   createdBy         User                 @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
   findings          UploadAnalysisFinding[]
+  feedback          UploadAnalysisFindingFeedback[]
 
   @@index([workspaceId, createdAt])
   @@index([createdByUserId, createdAt])
@@ -363,11 +371,33 @@ model UploadAnalysisFinding {
   priority       Int                     @default(3)
   createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   analysis       UploadAnalysis          @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  feedback       UploadAnalysisFindingFeedback[]
 
   @@index([analysisId, priority])
   @@map("upload_analysis_findings")
 }
 
+
+model UploadAnalysisFindingFeedback {
+  id           String                @id @default(uuid()) @db.Uuid
+  workspaceId  String                @map("workspace_id") @db.Uuid
+  analysisId   String                @map("analysis_id") @db.Uuid
+  findingId    String                @map("finding_id") @db.Uuid
+  userId       String                @map("user_id") @db.Uuid
+  action       String                @db.VarChar(20)
+  feedbackText String?               @map("feedback_text") @db.VarChar(2000)
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  analysis     UploadAnalysis        @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  finding      UploadAnalysisFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([findingId, userId])
+  @@index([workspaceId, createdAt])
+  @@index([analysisId, createdAt])
+  @@map("upload_analysis_finding_feedback")
+}
 
 model CreatorResearchRecord {
   id             String   @id @default(uuid()) @db.Uuid

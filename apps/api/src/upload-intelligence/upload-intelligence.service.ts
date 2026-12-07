@@ -1,5 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { google } from 'googleapis';
+import { UploadFindingFeedbackDto } from './dto/upload-finding-feedback.dto';
+import { RecordUploadOutcomeDto } from './dto/record-upload-outcome.dto';
 import { AnalysisQueueService } from '../analysis-queue/analysis-queue.service';
 import { StorageService } from '../storage/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -134,6 +138,70 @@ export class UploadIntelligenceService {
       urlExpiresInSeconds: 300,
     })));
     return { ...row, visualFrames, fileSizeBytes: row.fileSizeBytes.toString() };
+  }
+
+
+  async submitFindingFeedback(userId: string, workspaceId: string, analysisId: string, findingId: string, dto: UploadFindingFeedbackDto) {
+    await this.membership(userId, workspaceId);
+    const finding = await this.prisma.uploadAnalysisFinding.findFirst({
+      where: { id: findingId, analysisId, analysis: { workspaceId } },
+      select: { id: true, analysisId: true },
+    });
+    if (!finding) throw new NotFoundException('Analysis finding not found');
+    const feedback = await this.prisma.uploadAnalysisFindingFeedback.upsert({
+      where: { findingId_userId: { findingId, userId } },
+      create: { workspaceId, analysisId, findingId, userId, action: dto.action, feedbackText: dto.feedbackText?.trim() || null },
+      update: { action: dto.action, feedbackText: dto.feedbackText?.trim() || null },
+    });
+    await this.prisma.auditLog.create({ data: {
+      workspaceId, actorUserId: userId, action: 'upload_analysis.finding_feedback_submitted',
+      resource: 'upload_analysis_finding', resourceId: findingId,
+      metadata: { action: dto.action, hasFeedbackText: Boolean(dto.feedbackText?.trim()) },
+    } });
+    return { id: feedback.id, findingId, action: feedback.action, feedbackText: feedback.feedbackText, updatedAt: feedback.updatedAt };
+  }
+
+  async recordPublishedOutcome(userId: string, workspaceId: string, analysisId: string, dto: RecordUploadOutcomeDto) {
+    await this.membership(userId, workspaceId);
+    const analysis = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
+    if (!analysis) throw new NotFoundException('Upload analysis not found');
+    if (analysis.status !== 'COMPLETED') throw new BadRequestException('Only completed analyses can be linked to a published video');
+    const apiKey = process.env.YOUTUBE_API_KEY;
+    if (!apiKey) throw new BadRequestException('Public YouTube outcome tracking is not configured');
+    const youtube = google.youtube({ version: 'v3', auth: apiKey });
+    const response = await youtube.videos.list({ part: ['snippet', 'statistics'], id: [dto.publishedVideoId], maxResults: 1 });
+    const video = response.data.items?.[0];
+    if (!video?.id || !video.snippet?.channelId) throw new NotFoundException('The published YouTube video could not be found');
+    const ownChannels = await this.prisma.youTubeChannel.findMany({ where: { workspaceId }, select: { platformId: true } });
+    if (!ownChannels.some(channel => channel.platformId === video.snippet?.channelId)) {
+      throw new BadRequestException('The video must belong to a YouTube channel connected to this workspace');
+    }
+    const capturedAt = new Date();
+    const snapshot = {
+      capturedAt: capturedAt.toISOString(),
+      source: 'YouTube Data API v3 public video statistics',
+      views: Number(video.statistics?.viewCount ?? 0),
+      likes: video.statistics?.likeCount == null ? null : Number(video.statistics.likeCount),
+      comments: video.statistics?.commentCount == null ? null : Number(video.statistics.commentCount),
+    };
+    const previous = Array.isArray(analysis.outcomeSnapshots) ? analysis.outcomeSnapshots : [];
+    const updated = await this.prisma.uploadAnalysis.update({
+      where: { id: analysis.id },
+      data: {
+        publishedVideoId: video.id,
+        publishedVideoUrl: `https://www.youtube.com/watch?v=${video.id}`,
+        publishedAt: video.snippet.publishedAt ? new Date(video.snippet.publishedAt) : null,
+        outcomeSnapshots: [...previous, snapshot] as Prisma.InputJsonValue,
+        outcomeCapturedAt: capturedAt,
+      },
+      select: { id: true, publishedVideoId: true, publishedVideoUrl: true, publishedAt: true, outcomeSnapshots: true, outcomeCapturedAt: true },
+    });
+    await this.prisma.auditLog.create({ data: {
+      workspaceId, actorUserId: userId, action: 'upload_analysis.published_outcome_captured',
+      resource: 'upload_analysis', resourceId: analysisId,
+      metadata: { publishedVideoId: video.id, snapshotSource: snapshot.source },
+    } });
+    return { ...updated, methodology: 'Snapshots use public YouTube Data API video statistics. Capture again later to build a time series; public snapshots do not establish that a recommendation caused a performance change.' };
   }
 
   async cancel(userId: string, workspaceId: string, analysisId: string) {
