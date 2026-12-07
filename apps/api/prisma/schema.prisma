@@ -317,6 +317,7 @@ model UploadAnalysis {
   fileSizeBytes     BigInt               @map("file_size_bytes")
   durationSeconds   Int?                 @map("duration_seconds")
   consentAt         DateTime             @map("consent_at") @db.Timestamptz(6)
+  aiConsentAt       DateTime?            @map("ai_consent_at") @db.Timestamptz(6)
   assetStorageKey   String?              @map("asset_storage_key") @db.VarChar(512)
   assetExpiresAt    DateTime?            @map("asset_expires_at") @db.Timestamptz(6)
   uploadedAt        DateTime?            @map("uploaded_at") @db.Timestamptz(6)
