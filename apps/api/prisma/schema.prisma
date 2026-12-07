@@ -323,6 +323,8 @@ model UploadAnalysis {
   consentAt         DateTime             @map("consent_at") @db.Timestamptz(6)
   aiConsentAt       DateTime?            @map("ai_consent_at") @db.Timestamptz(6)
   assetStorageKey   String?              @map("asset_storage_key") @db.VarChar(512)
+  multipartUploadId String?              @map("multipart_upload_id") @db.VarChar(512)
+  multipartPartSizeBytes Int?            @map("multipart_part_size_bytes")
   assetExpiresAt    DateTime?            @map("asset_expires_at") @db.Timestamptz(6)
   derivedAssetsExpiresAt DateTime?       @map("derived_assets_expires_at") @db.Timestamptz(6)
   uploadedAt        DateTime?            @map("uploaded_at") @db.Timestamptz(6)
@@ -356,6 +358,7 @@ model UploadAnalysis {
   @@index([workspaceId, createdAt])
   @@index([createdByUserId, createdAt])
   @@index([workspaceId, status, createdAt])
+  @@index([status, outcomeCapturedAt])
   @@map("upload_analyses")
 }
 
