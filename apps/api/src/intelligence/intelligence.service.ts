@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 type VideoInsight = {
@@ -149,4 +149,48 @@ export class IntelligenceService {
         'A low video count is not proof of unmet audience demand. Cross-channel competition and search-demand evidence are not yet included.'],
     };
   }
+
+  async trends(userId: string, workspaceId: string, window: string) {
+    const days = window === '7d' ? 7 : window === '30d' ? 30 : window === '90d' ? 90 : null;
+    if (!days) throw new BadRequestException('window must be one of 7d, 30d, or 90d');
+    const { videos } = await this.load(userId, workspaceId);
+    const now = Date.now();
+    const currentStart = now - days * 86_400_000;
+    const previousStart = currentStart - days * 86_400_000;
+    const current = new Map<string, { count: number; views: number; examples: string[] }>();
+    const previous = new Map<string, { count: number; views: number; examples: string[] }>();
+    for (const video of videos) {
+      if (!video.publishedAt) continue;
+      const timestamp = video.publishedAt.getTime();
+      if (timestamp < previousStart || timestamp > now) continue;
+      const target = timestamp >= currentStart ? current : previous;
+      for (const topic of new Set([...tokens(video.title), ...video.tags.flatMap(tokens)])) {
+        const value = target.get(topic) ?? { count: 0, views: 0, examples: [] };
+        value.count += 1; value.views += video.views;
+        if (value.examples.length < 2) value.examples.push(video.title);
+        target.set(topic, value);
+      }
+    }
+    const items = [...current.entries()].map(([topic, value]) => {
+      const prior = previous.get(topic);
+      const change = prior?.count ? (value.count - prior.count) / prior.count : null;
+      return { topic, currentVideoCount: value.count, previousVideoCount: prior?.count ?? 0,
+        currentAverageViews: Math.round(value.views / value.count),
+        publishingChange: change === null ? null : Number(change.toFixed(2)),
+        status: !prior?.count ? 'new_or_insufficient_baseline' : change !== null && change >= 0.5 && value.count >= 3
+          ? 'accelerating' : 'observed',
+        exampleTitles: value.examples };
+    }).sort((a, b) => (b.publishingChange ?? -1) - (a.publishingChange ?? -1)).slice(0, 30);
+    return {
+      window: `${days}d`, comparisonWindow: `preceding ${days}d`,
+      sampleSize: videos.filter(video => video.publishedAt && video.publishedAt.getTime() >= previousStart && video.publishedAt.getTime() <= now).length,
+      collectedAt: new Date(now).toISOString(), minimumCoverageVideos: 3,
+      items,
+      methodology: 'Lexical topic counts from connected-channel titles and tags. Acceleration compares publishing counts in equal-length windows; it is not external market demand.',
+      limitations: ['This endpoint measures one connected channel only, not cross-channel market trends.',
+        'A topic is marked accelerating only with at least three current-window videos and a 50% increase over a non-empty prior window.',
+        'New topics without a prior baseline are not classified as emerging.'],
+    };
+  }
+
 }
