@@ -1,0 +1,18 @@
+# Hookd Web
+
+Next.js creator intelligence dashboard for the Hookd API.
+
+## Local development
+
+1. Install the monorepo dependencies from the repository root with pnpm.
+2. Configure `HOOKD_API_ORIGIN` to the API origin, for example `http://localhost:3000` when the API listens on that port.
+3. Start the API and run `pnpm --filter @hookd/web dev`.
+4. Open the local Next.js development URL and sign in or create an account.
+
+The app proxies same-origin `/api/*` requests to the API's `/api/v1/*` routes. Access tokens are held in browser session storage via localStorage for this initial authenticated dashboard; refresh tokens remain in the API's HttpOnly cookie.
+
+## Deployment
+
+Deploy this application as its own web service. Set `HOOKD_API_ORIGIN` to the deployed API origin. Do not put API keys or YouTube credentials in browser environment variables. Configure `OPENAI_API_KEY` and `HOOKD_ASSISTANT_MODEL` only on the API service to enable the workspace assistant.
+
+The first release includes channel overview, discovery workflows, saved workspace items, evidence-grounded assistant, workspace reports, and team invitations/member visibility. Dashboard records are tenant-scoped by the authenticated workspace membership.
