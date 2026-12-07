@@ -77,7 +77,8 @@ export class UploadIntelligenceService {
     const object = await this.storage.headObject(row.assetStorageKey);
     if (object.contentLength !== Number(row.fileSizeBytes)) throw new BadRequestException('Uploaded file size does not match the authorized file size');
     if (object.contentType !== row.mimeType) throw new BadRequestException('Uploaded file type does not match the authorized file type');
-    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) } });
+    const retentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
+    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + retentionHours * 60 * 60 * 1000) } });
     await this.queue.enqueue(row.id);
     await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'QUEUED', submittedAt: new Date() } });
     await this.prisma.auditLog.create({ data: {
@@ -120,7 +121,7 @@ export class UploadIntelligenceService {
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
     if (!row) throw new NotFoundException('Upload analysis not found');
     if (!['DRAFT', 'READY', 'QUEUED'].includes(row.status)) throw new BadRequestException('This analysis can no longer be cancelled');
-    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'CANCELLED' } });
+    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'CANCELLED', assetExpiresAt: new Date() } });
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.cancelled', resource: 'upload_analysis', resourceId: row.id,
     } });
