@@ -6,6 +6,7 @@ import { VisualStructureAnalyzerService } from './visual-structure-analyzer.serv
 import { AiVideoAnalyzerService } from './ai-video-analyzer.service';
 import { UploadRetentionService } from './upload-retention.service';
 import { OpenAiMultimodalProvider } from './ai-multimodal-provider';
+import { UploadOutcomeTrackingService } from './upload-outcome-tracking.service';
 
-@Module({ imports: [StorageModule], providers: [UploadAnalysisWorkerService, VisualFrameExtractorService, VisualStructureAnalyzerService, OpenAiMultimodalProvider, AiVideoAnalyzerService, UploadRetentionService] })
+@Module({ imports: [StorageModule], providers: [UploadAnalysisWorkerService, VisualFrameExtractorService, VisualStructureAnalyzerService, OpenAiMultimodalProvider, AiVideoAnalyzerService, UploadRetentionService, UploadOutcomeTrackingService] })
 export class UploadAnalysisWorkerModule {}
