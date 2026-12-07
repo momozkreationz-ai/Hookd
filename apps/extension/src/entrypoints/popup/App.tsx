@@ -5,6 +5,7 @@ type Session = { accessToken: string; user: { email: string; displayName?: strin
 type Finding = { id: string; category: string; title: string; explanation: string; recommendation?: string | null; confidence: string; priority: number; evidence?: Record<string, unknown> | null };
 type Analysis = { id: string; status: string; title: string; fileName: string; aiAnalysisStatus?: string | null; aiModel?: string | null; transcriptText?: string | null; findings?: Finding[]; visualFrames?: Array<{ timestampSeconds: number; imageUrl: string }>; publishedVideoId?: string | null; publishedVideoUrl?: string | null; outcomeSnapshots?: Array<{ capturedAt: string; views: number; likes: number | null; comments: number | null }> };
 const MAX_BYTES = 2 * 1024 * 1024 * 1024;
+const MULTIPART_THRESHOLD_BYTES = 32 * 1024 * 1024;
 const TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'];
 const API_BASE = __HOOKD_API_BASE__.replace(/\/$/, '');
 
@@ -16,6 +17,33 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.message || `Hookd API request failed (${response.status})`);
   return payload as T;
+}
+
+
+async function transferMultipart(file: File, analysisId: string, workspaceId: string, token: string, setMessage: (message: string) => void): Promise<void> {
+  const base = `/upload-intelligence/workspaces/${workspaceId}/analyses/${analysisId}`;
+  const session = await request<{ partSizeBytes: number; totalParts: number }>(`${base}/multipart`, token, { method: 'POST' });
+  let completed = 0;
+  for (let offset = 1; offset <= session.totalParts; offset += 8) {
+    const partNumbers = Array.from({ length: Math.min(8, session.totalParts - offset + 1) }, (_, index) => offset + index);
+    const plan = await request<{ completed?: boolean; uploadedParts: Array<{ partNumber: number }>; parts: Array<{ partNumber: number; uploadUrl: string }> }>(
+      `${base}/multipart/parts`, token, { method: 'POST', body: JSON.stringify({ partNumbers }) });
+    if (plan.completed) return;
+    completed += plan.uploadedParts.length;
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(3, plan.parts.length) }, async () => {
+      while (cursor < plan.parts.length) {
+        const part = plan.parts[cursor++];
+        const start = (part.partNumber - 1) * session.partSizeBytes;
+        const end = Math.min(file.size, start + session.partSizeBytes);
+        const response = await fetch(part.uploadUrl, { method: 'PUT', body: file.slice(start, end) });
+        if (!response.ok) throw new Error(`Video part ${part.partNumber} failed (${response.status}). Retry to continue from completed parts.`);
+        completed += 1;
+        setMessage(`Uploading video securely: ${completed}/${session.totalParts} parts completed…`);
+      }
+    });
+    await Promise.all(workers);
+  }
 }
 
 export default function App() {
@@ -115,12 +143,17 @@ export default function App() {
         }),
       });
       setDraftId(draft.id);
-      setMessage('Requesting a short-lived private upload URL…');
-      const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
-        `/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/upload-url`, session.accessToken, { method: 'POST' });
-      setMessage('Uploading video directly to private storage. Keep this popup open until upload finishes…');
-      const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
-      if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). Your draft is saved; use Retry upload to resume without creating another analysis.`);
+      if (file.size > MULTIPART_THRESHOLD_BYTES) {
+        setMessage('Preparing resumable multipart upload to private storage…');
+        await transferMultipart(file, draft.id, workspaceId, session.accessToken, setMessage);
+      } else {
+        setMessage('Requesting a short-lived private upload URL…');
+        const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
+          `/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/upload-url`, session.accessToken, { method: 'POST' });
+        setMessage('Uploading video directly to private storage…');
+        const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
+        if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). Your draft is saved; retry without creating another analysis.`);
+      }
       setMessage('Verifying the uploaded object and queuing analysis…');
       const queued = await request<Analysis>(`/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/complete-upload`, session.accessToken, { method: 'POST' });
       setAnalysis({ ...queued, id: draft.id, title: title.trim() || file.name, fileName: file.name });
@@ -137,12 +170,17 @@ export default function App() {
     if (!session || !file || !draftId || busy) return;
     setBusy(true);
     try {
-      setMessage('Renewing the short-lived upload authorization for your saved draft…');
-      const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
-        `/upload-intelligence/workspaces/${workspaceId}/analyses/${draftId}/upload-url`, session.accessToken, { method: 'POST' });
-      setMessage('Retrying transfer to private storage…');
-      const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
-      if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). You can retry again.`);
+      if (file.size > MULTIPART_THRESHOLD_BYTES) {
+        setMessage('Checking saved multipart parts and resuming the interrupted transfer…');
+        await transferMultipart(file, draftId, workspaceId, session.accessToken, setMessage);
+      } else {
+        setMessage('Renewing the short-lived upload authorization for your saved draft…');
+        const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
+          `/upload-intelligence/workspaces/${workspaceId}/analyses/${draftId}/upload-url`, session.accessToken, { method: 'POST' });
+        setMessage('Retrying transfer to private storage…');
+        const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
+        if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). You can retry again.`);
+      }
       const queued = await request<Analysis>(`/upload-intelligence/workspaces/${workspaceId}/analyses/${draftId}/complete-upload`, session.accessToken, { method: 'POST' });
       setAnalysis({ ...queued, id: draftId, title: title.trim() || file.name, fileName: file.name });
       setDraftId('');

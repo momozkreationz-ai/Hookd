@@ -4,13 +4,13 @@ The extension provides an authenticated, creator-initiated upload and analysis w
 
 ## Build configuration
 
-Set `HOOKD_API_ORIGIN` to the API origin (scheme + hostname + optional port, without a path), then build:
+Set `HOOKD_API_ORIGIN` to the API origin and `HOOKD_STORAGE_ORIGIN` to the exact S3-compatible bucket endpoint origin (scheme + hostname + optional port, without a path), then build:
 
 ```bash
-HOOKD_API_ORIGIN=https://your-api.example.com pnpm --filter @hookd/extension build
+HOOKD_API_ORIGIN=https://your-api.example.com HOOKD_STORAGE_ORIGIN=https://your-account.r2.cloudflarestorage.com pnpm --filter @hookd/extension build
 ```
 
-The configured origin is embedded in the extension and added as a narrowly scoped host permission. The default is `http://localhost:3000` for local development.
+Both configured origins are embedded in the extension and added as narrowly scoped host permissions. Defaults are `http://localhost:3000` for the API and `http://localhost:9000` for local S3-compatible storage.
 
 For a production Chrome installation, add the extension's exact `chrome-extension://<extension-id>` origin to the API's `CORS_ORIGINS` environment variable. Keep the API's existing web-app origins in that comma-separated list. Rebuild/reload the extension after changing its API origin.
 
@@ -39,4 +39,4 @@ The access token is stored in `chrome.storage.session`, not persistent local sto
 - Video bytes are sent directly to private object storage using a short-lived signed URL; the API receives metadata and verifies the stored object's size and content type.
 - Abandoned unsubmitted uploads are automatically cancelled and their pending objects deleted after 24 hours by the dedicated worker. Source videos and sampled frames are removed according to the configured retention windows; ensure the dedicated worker remains running.
 - Cancellation is available while the API reports a cancellable state. It cannot interrupt a worker that has already started.
-- The signed upload currently uses a single PUT rather than multipart transfer. If a transfer fails before completion, the extension retains the analysis draft and can request a fresh short-lived URL to retry the same selected file without creating a duplicate analysis. This is retryable, but it is not byte-range resume; very large files may need a stable network connection.\n- The popup shows recent analyses for the selected workspace and allows reopening their findings.\n- Each finding can be marked useful or not useful; feedback is workspace-scoped and saved per member.\n- A completed analysis can be linked to a video on a YouTube channel connected to the workspace. Hookd captures public view, like and comment counts from the official YouTube Data API when requested. Capture another snapshot later to build a time series. These public snapshots are not private Studio analytics and do not establish causation.
+- Videos larger than 32 MB use S3-compatible multipart transfer with 16 MB parts. The extension uploads up to three parts concurrently, requests fresh signed URLs in bounded batches, and asks the API which parts are already stored before retrying. Interrupted transfers resume by skipping verified stored parts and sending only missing parts; the server validates every part size and the final object before analysis. Videos at or below 32 MB continue to use a short-lived single PUT. Configure `HOOKD_STORAGE_ORIGIN` to the exact bucket endpoint when building the extension. In production, configure the bucket CORS policy to allow `PUT` from the exact Chrome extension origin; no wildcard origins are required.\n- The popup shows recent analyses for the selected workspace and allows reopening their findings.\n- Each finding can be marked useful or not useful; feedback is workspace-scoped and saved per member.\n- A completed analysis can be linked to a video on a YouTube channel connected to the workspace. Hookd captures public view, like and comment counts from the official YouTube Data API when requested. The dedicated worker automatically captures another snapshot every 24 hours by default when `YOUTUBE_API_KEY` is configured; change `YOUTUBE_OUTCOME_TRACKING_INTERVAL_HOURS` to adjust the cadence (6–168 hours). The latest 365 snapshots are retained. These public snapshots are not private Studio analytics and do not establish causation.

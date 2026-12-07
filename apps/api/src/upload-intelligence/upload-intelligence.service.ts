@@ -8,6 +8,8 @@ import { AnalysisQueueService } from '../analysis-queue/analysis-queue.service';
 import { StorageService } from '../storage/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUploadAnalysisDto } from './dto/create-upload-analysis.dto';
+import { MultipartPartsDto } from './dto/multipart-parts.dto';
+import { MAX_MULTIPART_PARTS, MULTIPART_PART_SIZE_BYTES, multipartPartCount } from '../storage/storage.service';
 
 const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024;
 const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska']);
@@ -48,6 +50,81 @@ export class UploadIntelligenceService {
   }
 
 
+
+  async createMultipartUpload(userId: string, workspaceId: string, analysisId: string) {
+    await this.membership(userId, workspaceId);
+    const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
+    if (!row) throw new NotFoundException('Upload analysis not found');
+    if (!['DRAFT', 'READY'].includes(row.status) || row.uploadedAt) throw new BadRequestException('This analysis is not accepting another upload');
+    const partSizeBytes = row.multipartPartSizeBytes ?? MULTIPART_PART_SIZE_BYTES;
+    const totalParts = multipartPartCount(Number(row.fileSizeBytes), partSizeBytes);
+    if (totalParts < 1 || totalParts > MAX_MULTIPART_PARTS) throw new BadRequestException('Video requires an unsupported number of multipart upload parts');
+    if (row.multipartUploadId && row.assetStorageKey) {
+      return { analysisId, partSizeBytes, totalParts, resumed: true };
+    }
+    const extension = row.fileName.includes('.') ? row.fileName.split('.').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) : 'video';
+    const key = row.assetStorageKey ?? `workspaces/${workspaceId}/upload-analyses/${analysisId}/${randomUUID()}.${extension || 'video'}`;
+    const uploadId = await this.storage.createMultipartUpload(key, row.mimeType);
+    const saved = await this.prisma.uploadAnalysis.updateMany({
+      where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null, multipartUploadId: null },
+      data: {
+        assetStorageKey: key, multipartUploadId: uploadId, multipartPartSizeBytes: partSizeBytes,
+        assetExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), status: 'READY',
+      },
+    });
+    if (saved.count !== 1) {
+      await this.storage.abortMultipartUpload(key, uploadId).catch(() => undefined);
+      const latest = await this.prisma.uploadAnalysis.findFirst({ where: { id: row.id, workspaceId } });
+      if (latest?.multipartUploadId) return { analysisId, partSizeBytes: latest.multipartPartSizeBytes ?? partSizeBytes, totalParts, resumed: true };
+      throw new BadRequestException('This analysis is no longer accepting an upload');
+    }
+    await this.prisma.auditLog.create({ data: {
+      workspaceId, actorUserId: userId, action: 'upload_analysis.multipart_started', resource: 'upload_analysis',
+      resourceId: row.id, metadata: { partSizeBytes, totalParts, fileSizeBytes: row.fileSizeBytes.toString() },
+    } });
+    return { analysisId, partSizeBytes, totalParts, resumed: false };
+  }
+
+  async createMultipartPartUrls(userId: string, workspaceId: string, analysisId: string, dto: MultipartPartsDto) {
+    await this.membership(userId, workspaceId);
+    const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
+    if (!row) throw new NotFoundException('Upload analysis not found');
+    if (row.status !== 'READY' || row.uploadedAt || !row.assetStorageKey || !row.multipartUploadId) {
+      throw new BadRequestException('No active multipart upload is awaiting parts');
+    }
+    const partSizeBytes = row.multipartPartSizeBytes ?? MULTIPART_PART_SIZE_BYTES;
+    const totalParts = multipartPartCount(Number(row.fileSizeBytes), partSizeBytes);
+    const requested = [...new Set(dto.partNumbers)];
+    if (requested.some(number => number > totalParts)) throw new BadRequestException('A requested part number exceeds the authorized video size');
+    let uploaded: Array<{ partNumber: number; etag: string; size: number }>;
+    try {
+      uploaded = await this.storage.listMultipartParts(row.assetStorageKey, row.multipartUploadId);
+    } catch {
+      // Recover if object storage completed the upload but the API lost the completion response.
+      const existing = await this.storage.headObject(row.assetStorageKey).catch(() => null);
+      if (existing?.contentLength === Number(row.fileSizeBytes) && existing.contentType === row.mimeType) {
+        const retentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
+        await this.prisma.uploadAnalysis.updateMany({
+          where: { id: row.id, status: 'READY', uploadedAt: null, multipartUploadId: row.multipartUploadId },
+          data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + retentionHours * 60 * 60 * 1000), multipartUploadId: null, multipartPartSizeBytes: null },
+        });
+        return { analysisId, partSizeBytes, totalParts, uploadedParts: [], parts: [], completed: true };
+      }
+      throw new BadRequestException('Multipart upload session is no longer available. Start a new analysis to upload again.');
+    }
+    const uploadedByNumber = new Map(uploaded.map(part => [part.partNumber, part]));
+    const missing = requested.filter(number => !uploadedByNumber.has(number));
+    const parts = await Promise.all(missing.map(async partNumber => ({
+      partNumber,
+      uploadUrl: (await this.storage.createMultipartPartUrl(row.assetStorageKey!, row.multipartUploadId!, partNumber)).url,
+    })));
+    return {
+      analysisId, partSizeBytes, totalParts,
+      uploadedParts: uploaded.filter(part => requested.includes(part.partNumber)).map(part => ({ partNumber: part.partNumber, size: part.size })),
+      parts,
+    };
+  }
+
   async createUploadUrl(userId: string, workspaceId: string, analysisId: string) {
     await this.membership(userId, workspaceId);
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
@@ -58,7 +135,7 @@ export class UploadIntelligenceService {
     const signed = await this.storage.createPutUrl({ key, mimeType: row.mimeType, fileSizeBytes: Number(row.fileSizeBytes) });
     const authorized = await this.prisma.uploadAnalysis.updateMany({
       where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null },
-      data: { assetStorageKey: key, assetExpiresAt: new Date(Date.now() + signed.expiresIn * 1000), status: 'READY' },
+      data: { assetStorageKey: key, assetExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), status: 'READY' },
     });
     if (authorized.count === 0) throw new BadRequestException('This analysis is no longer accepting an upload');
     await this.prisma.auditLog.create({ data: {
@@ -75,7 +152,6 @@ export class UploadIntelligenceService {
     if (row.status === 'COMPLETED') return { id: row.id, status: 'COMPLETED', uploadVerified: true, processing: 'COMPLETED' };
     if (row.status === 'QUEUED' || row.status === 'ANALYZING') return { id: row.id, status: row.status, uploadVerified: true, processing: row.status };
     if (row.uploadedAt && row.status === 'READY') {
-      await this.queue.enqueue(row.id);
       const queued = await this.prisma.uploadAnalysis.updateMany({
         where: { id: row.id, status: 'READY', uploadedAt: { not: null } },
         data: { status: 'QUEUED' },
@@ -85,25 +161,39 @@ export class UploadIntelligenceService {
         const status = current?.status ?? 'CANCELLED';
         return { id: row.id, status, uploadVerified: true, processing: status };
       }
+      try {
+        await this.queue.enqueue(row.id);
+      } catch (error) {
+        await this.prisma.uploadAnalysis.updateMany({ where: { id: row.id, status: 'QUEUED' }, data: { status: 'READY' } });
+        throw error;
+      }
       return { id: row.id, status: 'QUEUED', uploadVerified: true, processing: 'QUEUED' };
     }
     if (row.uploadedAt) throw new BadRequestException('This upload has already been processed or failed; create a new analysis to retry');
     if (row.status !== 'READY' || !row.assetStorageKey) throw new BadRequestException('No active upload is awaiting completion');
-    if (row.assetExpiresAt && row.assetExpiresAt.getTime() < Date.now()) throw new BadRequestException('Upload authorization expired; request a new upload URL');
-    const object = await this.storage.headObject(row.assetStorageKey);
+    const object = row.multipartUploadId
+      ? await this.storage.completeMultipartUpload(row.assetStorageKey, row.multipartUploadId, Number(row.fileSizeBytes), row.mimeType, row.multipartPartSizeBytes ?? MULTIPART_PART_SIZE_BYTES)
+      : await this.storage.headObject(row.assetStorageKey);
     if (object.contentLength !== Number(row.fileSizeBytes)) throw new BadRequestException('Uploaded file size does not match the authorized file size');
     if (object.contentType !== row.mimeType) throw new BadRequestException('Uploaded file type does not match the authorized file type');
     const retentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
     const markedUploaded = await this.prisma.uploadAnalysis.updateMany({
       where: { id: row.id, workspaceId, status: 'READY', uploadedAt: null },
-      data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + retentionHours * 60 * 60 * 1000) },
+      data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + retentionHours * 60 * 60 * 1000), multipartUploadId: null, multipartPartSizeBytes: null },
     });
     if (markedUploaded.count === 0) throw new BadRequestException('This upload is no longer awaiting completion');
-    await this.queue.enqueue(row.id);
     const queued = await this.prisma.uploadAnalysis.updateMany({
       where: { id: row.id, status: 'READY', uploadedAt: { not: null } },
       data: { status: 'QUEUED', submittedAt: new Date() },
     });
+    if (queued.count === 1) {
+      try {
+        await this.queue.enqueue(row.id);
+      } catch (error) {
+        await this.prisma.uploadAnalysis.updateMany({ where: { id: row.id, status: 'QUEUED' }, data: { status: 'READY' } });
+        throw error;
+      }
+    }
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.upload_completed', resource: 'upload_analysis',
       resourceId: row.id, metadata: { verified: true, queued: queued.count === 1, contentLength: object.contentLength, contentType: object.contentType },
@@ -191,7 +281,7 @@ export class UploadIntelligenceService {
         publishedVideoId: video.id,
         publishedVideoUrl: `https://www.youtube.com/watch?v=${video.id}`,
         publishedAt: video.snippet.publishedAt ? new Date(video.snippet.publishedAt) : null,
-        outcomeSnapshots: [...previous, snapshot] as Prisma.InputJsonValue,
+        outcomeSnapshots: [...previous.slice(-364), snapshot] as Prisma.InputJsonValue,
         outcomeCapturedAt: capturedAt,
       },
       select: { id: true, publishedVideoId: true, publishedVideoUrl: true, publishedAt: true, outcomeSnapshots: true, outcomeCapturedAt: true },
@@ -209,6 +299,9 @@ export class UploadIntelligenceService {
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
     if (!row) throw new NotFoundException('Upload analysis not found');
     if (!['DRAFT', 'READY', 'QUEUED'].includes(row.status)) throw new BadRequestException('This analysis can no longer be cancelled');
+    if (row.multipartUploadId && row.assetStorageKey) {
+      await this.storage.abortMultipartUpload(row.assetStorageKey, row.multipartUploadId);
+    }
     const cancelled = await this.prisma.uploadAnalysis.updateMany({
       where: { id: row.id, status: { in: ['DRAFT', 'READY', 'QUEUED'] }, uploadedAt: row.uploadedAt },
       data: { status: 'CANCELLED', assetExpiresAt: new Date() },
