@@ -103,9 +103,14 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
     const row = await this.prisma.uploadAnalysis.findUnique({ where: { id: analysisId } });
     if (!row || row.status === 'CANCELLED' || row.status === 'COMPLETED') return;
     if (!row.uploadedAt || !row.assetStorageKey) throw new Error('Verified uploaded asset is missing');
-    await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'ANALYZING', failureCode: null } });
+    const claimed = await this.prisma.uploadAnalysis.updateMany({
+      where: { id: analysisId, status: { in: ['QUEUED', 'FAILED'] } },
+      data: { status: 'ANALYZING', failureCode: null },
+    });
+    if (claimed.count === 0) return;
     const directory = await mkdtemp(join(tmpdir(), 'hookd-analysis-'));
     const filePath = join(directory, 'source-video');
+    let extractedFrameKeys: string[] = [];
     try {
       await this.storage.downloadObjectToFile(row.assetStorageKey, filePath);
       const file = await stat(filePath);
@@ -119,6 +124,14 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const resolution = video.width && video.height ? `${video.width}×${video.height}` : 'Unknown';
       const hasAudio = streams.some(stream => stream.codec_type === 'audio');
       const extractedFrames = await this.visualFrames.extract(filePath, directory, row.workspaceId, analysisId, seconds, video.width ?? 512, video.height ?? 288);
+      extractedFrameKeys = extractedFrames.map(frame => frame.storageKey);
+      if (extractedFrames.length) {
+        const retentionDays = Math.min(365, Math.max(1, Number.parseInt(process.env.UPLOAD_DERIVED_ASSET_RETENTION_DAYS || '30', 10) || 30));
+        await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
+          visualFrames: extractedFrames as unknown as Prisma.InputJsonValue,
+          derivedAssetsExpiresAt: new Date(Date.now() + retentionDays * 24 * 60 * 60 * 1000),
+        } });
+      }
       const visualStructure = await this.visualStructure.analyze(filePath);
       let transcription: TranscriptionOutcome = { text: null, segments: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
       if (hasAudio) {
@@ -194,12 +207,18 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
           aiPromptVersion: aiResult.promptVersion, aiInputTokens: aiResult.inputTokens,
           aiOutputTokens: aiResult.outputTokens, aiEstimatedCostUsd: aiResult.estimatedCostUsd,
           aiAnalyzedAt: aiResult.status === 'SUCCEEDED' ? new Date() : null,
+          derivedAssetsExpiresAt: extractedFrames.length ? new Date(Date.now() + Math.min(365, Math.max(1, Number.parseInt(process.env.UPLOAD_DERIVED_ASSET_RETENTION_DAYS || '30', 10) || 30)) * 24 * 60 * 60 * 1000) : null,
         } }),
         this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null, visualFrameCount: extractedFrames.length, visualStructureStatus: visualStructure.status, sceneChangeCount: visualStructure.sceneChangeCount, blackIntervalCount: visualStructure.blackIntervalCount, freezeIntervalCount: visualStructure.freezeIntervalCount, aiAnalysisStatus: aiResult.status, aiProvider: aiResult.provider, aiModel: aiResult.model, aiPromptVersion: aiResult.promptVersion, aiInputTokens: aiResult.inputTokens, aiOutputTokens: aiResult.outputTokens, aiEstimatedCostUsd: aiResult.estimatedCostUsd?.toString() ?? null, aiFindingCount: aiResult.findings.length, aiReason: aiResult.reason ?? null } } }),
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
-      await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'FAILED', failureCode: 'MEDIA_INSPECTION_FAILED' } });
+      const frameCleanup = await Promise.allSettled(extractedFrameKeys.map(key => this.storage.deletePrivateObject(key)));
+      if (frameCleanup.every(result => result.status === 'fulfilled') && extractedFrameKeys.length) {
+        await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { visualFrames: Prisma.DbNull, derivedAssetsExpiresAt: null } });
+      }
+      const sourceRetentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
+      await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'FAILED', failureCode: 'MEDIA_INSPECTION_FAILED', assetExpiresAt: new Date(Date.now() + sourceRetentionHours * 60 * 60 * 1000) } });
       await this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspection_failed', resource: 'upload_analysis', resourceId: analysisId, metadata: { reason: message.slice(0, 500) } } });
       throw error;
     } finally {

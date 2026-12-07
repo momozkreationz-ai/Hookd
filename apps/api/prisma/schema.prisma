@@ -320,6 +320,7 @@ model UploadAnalysis {
   aiConsentAt       DateTime?            @map("ai_consent_at") @db.Timestamptz(6)
   assetStorageKey   String?              @map("asset_storage_key") @db.VarChar(512)
   assetExpiresAt    DateTime?            @map("asset_expires_at") @db.Timestamptz(6)
+  derivedAssetsExpiresAt DateTime?       @map("derived_assets_expires_at") @db.Timestamptz(6)
   uploadedAt        DateTime?            @map("uploaded_at") @db.Timestamptz(6)
   transcriptText    String?              @map("transcript_text") @db.Text
   transcriptSegments Json?               @map("transcript_segments")

@@ -39,7 +39,9 @@
 ## Privacy and platform boundaries
 - Basic upload analysis consent and AI interpretation consent are stored separately.
 - AI requests send only the selected video’s transcript and a bounded set of sampled frames, plus title/description/tags and duration. The original video is not sent to the AI chat-completions endpoint.
-- Private frame objects remain in the configured object store. Existing assetExpiresAt is metadata; automatic object deletion/retention enforcement is not yet implemented and must be completed before production launch.
+- Source videos are deleted after a configurable retention window (default 24 hours after upload completion), once analysis reaches a terminal state. Sampled frame objects are deleted after a configurable derived-asset window (default 30 days after processing).
+- A dedicated worker performs an immediate sweep at startup and repeats every 15 minutes. Abandoned unsubmitted uploads older than 24 hours are cancelled and their pending object is removed. Failed storage deletions remain eligible for retry and are logged.
+- Retention covers source videos and sampled frame objects only. Transcript text, timestamped segments, findings and audit history remain in the database; account/workspace data deletion is a separate future workflow.
 - Provider processing is subject to the configured provider's terms and data controls. Do not upload sensitive or third-party content without appropriate rights and consent.
 - The extension scaffold still stores draft metadata locally only; end-to-end upload UI integration is a separate delivery item.
 - The extension must never inspect unrelated pages, extract session cookies, or call undocumented YouTube Studio endpoints. YouTube integration remains based on official authorized APIs.
