@@ -40,11 +40,11 @@ export class CreatorMarketIntelligenceService {
     const youtube = this.youtube();
     const cleanQuery = query.trim().slice(0, 160);
     if (cleanQuery.length < 3) throw new BadRequestException('query must contain at least 3 characters');
-    const queries = [...new Set([cleanQuery, ...seedChannelIds.slice(0, 5).map(id => id.trim()).filter(Boolean)])].slice(0, 6);
-    const ids = new Set<string>();
+    const ids = new Set<string>(seedChannelIds.slice(0, 5).map(id => id.trim()).filter(id => /^[A-Za-z0-9_-]{10,64}$/.test(id)));
     const reasons = new Map<string, string>();
+    for (const id of ids) reasons.set(id, 'user_provided_seed_channel');
     let quotaUnits = 0;
-    for (const q of queries) {
+    for (const q of [cleanQuery]) {
       const result = await youtube.search.list({
         part: ['snippet'], q, type: ['channel'], maxResults: 10,
       });
