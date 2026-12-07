@@ -52,12 +52,12 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
       },
       take: BATCH_SIZE,
       orderBy: { createdAt: 'asc' },
-      select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true },
+      select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true, multipartUploadId: true },
     });
     for (const row of rows) {
-      const claimed = await this.prisma.uploadAnalysis.updateMany({
+      if (row.multipartUploadId && row.assetStorageKey) {\n        try { await this.storage.abortMultipartUpload(row.assetStorageKey, row.multipartUploadId); }\n        catch (error) { this.logger.warn(`Could not abort abandoned multipart upload ${row.id}: ${error instanceof Error ? error.message : 'storage error'}`); continue; }\n      }\n      const claimed = await this.prisma.uploadAnalysis.updateMany({
         where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null },
-        data: { status: 'CANCELLED', failureCode: 'UPLOAD_EXPIRED' },
+        data: { status: 'CANCELLED', failureCode: 'UPLOAD_EXPIRED', multipartUploadId: null, multipartPartSizeBytes: null },
       });
       if (claimed.count === 0) continue;
       let objectDeleted = false;
@@ -67,7 +67,7 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
           objectDeleted = true;
           await this.prisma.uploadAnalysis.updateMany({
             where: { id: row.id, status: 'CANCELLED', assetStorageKey: row.assetStorageKey },
-            data: { assetStorageKey: null, assetExpiresAt: null },
+            data: { assetStorageKey: null, assetExpiresAt: null, multipartUploadId: null, multipartPartSizeBytes: null },
           });
         } catch (error) {
           // Keep the key and expiry metadata so the terminal-source sweep retries it.
