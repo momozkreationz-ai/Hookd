@@ -273,7 +273,10 @@ export class UploadIntelligenceService {
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
     if (!row) throw new NotFoundException('Upload analysis not found');
     if (!['DRAFT', 'READY', 'QUEUED'].includes(row.status)) throw new BadRequestException('This analysis can no longer be cancelled');
-    if (row.multipartUploadId && row.assetStorageKey) {\n      await this.storage.abortMultipartUpload(row.assetStorageKey, row.multipartUploadId).catch(() => undefined);\n    }\n    const cancelled = await this.prisma.uploadAnalysis.updateMany({
+    if (row.multipartUploadId && row.assetStorageKey) {
+      await this.storage.abortMultipartUpload(row.assetStorageKey, row.multipartUploadId).catch(() => undefined);
+    }
+    const cancelled = await this.prisma.uploadAnalysis.updateMany({
       where: { id: row.id, status: { in: ['DRAFT', 'READY', 'QUEUED'] }, uploadedAt: row.uploadedAt },
       data: { status: 'CANCELLED', assetExpiresAt: new Date() },
     });
