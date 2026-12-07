@@ -9,7 +9,7 @@ Next.js creator intelligence dashboard for the Hookd API.
 3. Start the API and run `pnpm --filter @hookd/web dev`.
 4. Open the local Next.js development URL and sign in or create an account.
 
-The app proxies same-origin `/api/*` requests to the API's `/api/v1/*` routes. Access tokens are held in browser session storage via localStorage for this initial authenticated dashboard; refresh tokens remain in the API's HttpOnly cookie.
+The app proxies same-origin `/api/*` requests to the API's `/api/v1/*` routes. Access tokens remain in application memory only. Page reloads request a fresh access token using the API's HttpOnly refresh cookie; the refresh token is never exposed to browser JavaScript.
 
 ## Deployment
 
