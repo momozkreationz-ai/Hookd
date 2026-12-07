@@ -139,6 +139,67 @@ export class CreatorMarketIntelligenceService {
     };
   }
 
+
+  async marketTrends(userId: string, workspaceId: string, windowDays = 30) {
+    await this.assertWorkspace(userId, workspaceId);
+    if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
+    const latest = await this.prisma.creatorResearchRecord.findFirst({
+      where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } }, orderBy: { collectedAt: 'desc' },
+    });
+    const stored = latest?.result as { candidates?: PublicChannel[] } | undefined;
+    const own = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });
+    const channels = [...new Set([...(own ? [own.platformId] : []), ...(stored?.candidates ?? []).slice(0, 5).map(c=>c.channelId)])];
+    if (!channels.length) return { windowDays, cohortSize: 0, topics: [], coverage: 'insufficient_data', limitations: ['Connect a channel or discover public comparable channels first.'] };
+    const youtube = this.youtube();
+    const now = Date.now(), currentStart = now - windowDays * day, previousStart = currentStart - windowDays * day;
+    const current = new Map<string, { videos: Set<string>; views: number; examples: string[]; channels: Set<string> }>();
+    const previous = new Map<string, { videos: Set<string>; views: number; examples: string[]; channels: Set<string> }>();
+    let quotaUnits = 0, collectedVideos = 0;
+    const stop = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','video']);
+    for (const channelId of channels.slice(0, 6)) {
+      const result = await youtube.search.list({ part: ['snippet'], channelId, type: ['video'], order: 'date',
+        publishedAfter: new Date(previousStart).toISOString(), maxResults: 50 });
+      quotaUnits += 100;
+      const items = (result.data.items ?? []).filter(item => Boolean(item.id?.videoId && item.snippet?.publishedAt));
+      const ids = items.map(item=>item.id!.videoId!);
+      const stats = new Map<string, number>();
+      for (let i=0;i<ids.length;i+=50) {
+        const detail = await youtube.videos.list({ part:['statistics'], id:ids.slice(i,i+50), maxResults:50 });
+        quotaUnits += 1;
+        for (const video of detail.data.items ?? []) if (video.id) stats.set(video.id, num(video.statistics?.viewCount) ?? 0);
+      }
+      for (const item of items) {
+        const id = item.id!.videoId!, published = new Date(item.snippet!.publishedAt!).getTime();
+        if (published > now || published < previousStart) continue;
+        collectedVideos++;
+        const target = published >= currentStart ? current : previous;
+        const title = item.snippet?.title ?? '';
+        const words = new Set(title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\\s]/g,' ').split(/\\s+/).filter(w=>w.length>=3&&!stop.has(w)&&!/^\\d+$/.test(w)));
+        for (const word of words) {
+          const value = target.get(word) ?? { videos:new Set<string>(), views:0, examples:[], channels:new Set<string>() };
+          value.videos.add(id); value.channels.add(channelId); value.views += stats.get(id) ?? 0;
+          if (value.examples.length<3) value.examples.push(title);
+          target.set(word,value);
+        }
+      }
+    }
+    const topics = [...current.entries()].map(([topic,value])=>{
+      const prior=previous.get(topic), delta=prior?.videos.size ? (value.videos.size-prior.videos.size)/prior.videos.size : null;
+      return { topic, currentVideoCount:value.videos.size, previousVideoCount:prior?.videos.size??0,
+        currentChannelCount:value.channels.size, previousChannelCount:prior?.channels.size??0,
+        currentAverageViews:Math.round(value.views/Math.max(1,value.videos.size)),
+        publishingChange:delta===null?null:Number(delta.toFixed(2)),
+        status:!prior?.videos.size?'new_or_insufficient_baseline':delta!==null&&delta>=0.5&&value.videos.size>=3?'accelerating':'observed',
+        exampleTitles:value.examples };
+    }).sort((a,b)=>(b.publishingChange??-1)-(a.publishingChange??-1)).slice(0,40);
+    const record=await this.saveResearch(workspaceId,userId,'MARKET_TRENDS',String(windowDays),{topics,channels,quotaUnits,collectedAt:new Date(now).toISOString()});
+    return { researchId:record.id, windowDays, comparisonWindow:`preceding ${windowDays} days`, cohortSize:channels.length,
+      videosAnalyzed:collectedVideos, quotaUnits, collectedAt:new Date(now).toISOString(),
+      coverage:channels.length>1?'multi_channel_public_sample':'single_channel_sample', topics,
+      methodology:'Aggregates public video titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.',
+      limitations:['Search results are relevance-ranked and do not cover the full YouTube market.','Topic extraction is lexical; semantically related phrases may be split.','A 50% increase with at least three current-window videos is an acceleration signal, not proof of demand.','Competitor public lifetime views are not historical view snapshots.'] };
+  }
+
   async latestResearch(userId: string, workspaceId: string) {
     await this.assertWorkspace(userId, workspaceId);
     return this.prisma.creatorResearchRecord.findMany({
