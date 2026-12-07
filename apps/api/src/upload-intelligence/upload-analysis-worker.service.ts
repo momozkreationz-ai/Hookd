@@ -110,6 +110,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
     if (claimed.count === 0) return;
     const directory = await mkdtemp(join(tmpdir(), 'hookd-analysis-'));
     const filePath = join(directory, 'source-video');
+    let extractedFrameKeys: string[] = [];
     try {
       await this.storage.downloadObjectToFile(row.assetStorageKey, filePath);
       const file = await stat(filePath);
@@ -123,6 +124,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const resolution = video.width && video.height ? `${video.width}×${video.height}` : 'Unknown';
       const hasAudio = streams.some(stream => stream.codec_type === 'audio');
       const extractedFrames = await this.visualFrames.extract(filePath, directory, row.workspaceId, analysisId, seconds, video.width ?? 512, video.height ?? 288);
+      extractedFrameKeys = extractedFrames.map(frame => frame.storageKey);
       const visualStructure = await this.visualStructure.analyze(filePath);
       let transcription: TranscriptionOutcome = { text: null, segments: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
       if (hasAudio) {
@@ -204,6 +206,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
+      await Promise.allSettled(extractedFrameKeys.map(key => this.storage.deletePrivateObject(key)));
       const sourceRetentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
       await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'FAILED', failureCode: 'MEDIA_INSPECTION_FAILED', assetExpiresAt: new Date(Date.now() + sourceRetentionHours * 60 * 60 * 1000) } });
       await this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspection_failed', resource: 'upload_analysis', resourceId: analysisId, metadata: { reason: message.slice(0, 500) } } });
