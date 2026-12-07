@@ -55,7 +55,11 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true, multipartUploadId: true },
     });
     for (const row of rows) {
-      if (row.multipartUploadId && row.assetStorageKey) {\n        try { await this.storage.abortMultipartUpload(row.assetStorageKey, row.multipartUploadId); }\n        catch (error) { this.logger.warn(`Could not abort abandoned multipart upload ${row.id}: ${error instanceof Error ? error.message : 'storage error'}`); continue; }\n      }\n      const claimed = await this.prisma.uploadAnalysis.updateMany({
+      if (row.multipartUploadId && row.assetStorageKey) {
+        try { await this.storage.abortMultipartUpload(row.assetStorageKey, row.multipartUploadId); }
+        catch (error) { this.logger.warn(`Could not abort abandoned multipart upload ${row.id}: ${error instanceof Error ? error.message : 'storage error'}`); continue; }
+      }
+      const claimed = await this.prisma.uploadAnalysis.updateMany({
         where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null },
         data: { status: 'CANCELLED', failureCode: 'UPLOAD_EXPIRED', multipartUploadId: null, multipartPartSizeBytes: null },
       });
