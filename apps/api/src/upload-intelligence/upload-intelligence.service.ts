@@ -96,7 +96,22 @@ export class UploadIntelligenceService {
     const totalParts = multipartPartCount(Number(row.fileSizeBytes), partSizeBytes);
     const requested = [...new Set(dto.partNumbers)];
     if (requested.some(number => number > totalParts)) throw new BadRequestException('A requested part number exceeds the authorized video size');
-    const uploaded = await this.storage.listMultipartParts(row.assetStorageKey, row.multipartUploadId);
+    let uploaded: Array<{ partNumber: number; etag: string; size: number }>;
+    try {
+      uploaded = await this.storage.listMultipartParts(row.assetStorageKey, row.multipartUploadId);
+    } catch {
+      // Recover if object storage completed the upload but the API lost the completion response.
+      const existing = await this.storage.headObject(row.assetStorageKey).catch(() => null);
+      if (existing?.contentLength === Number(row.fileSizeBytes) && existing.contentType === row.mimeType) {
+        const retentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
+        await this.prisma.uploadAnalysis.updateMany({
+          where: { id: row.id, status: 'READY', uploadedAt: null, multipartUploadId: row.multipartUploadId },
+          data: { uploadedAt: new Date(), assetExpiresAt: new Date(Date.now() + retentionHours * 60 * 60 * 1000), multipartUploadId: null, multipartPartSizeBytes: null },
+        });
+        return { analysisId, partSizeBytes, totalParts, uploadedParts: [], parts: [], completed: true };
+      }
+      throw new BadRequestException('Multipart upload session is no longer available. Start a new analysis to upload again.');
+    }
     const uploadedByNumber = new Map(uploaded.map(part => [part.partNumber, part]));
     const missing = requested.filter(number => !uploadedByNumber.has(number));
     const parts = await Promise.all(missing.map(async partNumber => ({
