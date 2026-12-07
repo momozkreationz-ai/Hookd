@@ -47,10 +47,10 @@ export class UploadOutcomeTrackingService implements OnModuleInit, OnModuleDestr
     }).catch(error => this.logger.error(`Could not queue initial outcome tracking: ${error instanceof Error ? error.message : 'unknown error'}`));
   }
 
-  async captureDueSnapshots(): Promise<{ captured: number; checked: number }> {
+  private youtubeClient() {\n    const apiKey = process.env.YOUTUBE_API_KEY;\n    if (!apiKey) throw new Error('YOUTUBE_API_KEY is not configured');\n    return google.youtube({ version: 'v3', auth: apiKey });\n  }\n\n  async captureDueSnapshots(): Promise<{ captured: number; checked: number }> {
     const apiKey = process.env.YOUTUBE_API_KEY;
     if (!apiKey) return { captured: 0, checked: 0 };
-    const youtube = google.youtube({ version: 'v3', auth: apiKey });
+    const youtube = this.youtubeClient();
     const cutoff = new Date(Date.now() - DAY_MS);
     let cursor: string | undefined;
     let captured = 0;
