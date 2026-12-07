@@ -32,13 +32,13 @@ export class UploadIntelligenceService {
         workspaceId, createdByUserId: userId, title: dto.title.trim(),
         description: dto.description?.trim(), tags: [...new Set(dto.tags.map(tag => tag.trim()).filter(Boolean))],
         fileName: dto.fileName.trim(), mimeType: dto.mimeType.toLowerCase(), fileSizeBytes: BigInt(dto.fileSizeBytes),
-        durationSeconds: dto.durationSeconds, consentAt: new Date(),
+        durationSeconds: dto.durationSeconds, consentAt: new Date(), aiConsentAt: dto.consentToAiAnalysis === true ? new Date() : null,
       },
       select: { id: true, status: true, title: true, fileName: true, mimeType: true, fileSizeBytes: true, consentAt: true, createdAt: true },
     });
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.draft_created', resource: 'upload_analysis',
-      resourceId: row.id, metadata: { mimeType: row.mimeType, fileSizeBytes: dto.fileSizeBytes, consentRecorded: true },
+      resourceId: row.id, metadata: { mimeType: row.mimeType, fileSizeBytes: dto.fileSizeBytes, consentRecorded: true, aiConsentRecorded: dto.consentToAiAnalysis === true },
     } });
     return { ...row, fileSizeBytes: row.fileSizeBytes.toString(), nextStep: 'Request a short-lived upload URL, transfer the selected video to private storage, then confirm the upload.' };
   }
@@ -91,7 +91,7 @@ export class UploadIntelligenceService {
     await this.membership(userId, workspaceId);
     const rows = await this.prisma.uploadAnalysis.findMany({
       where: { workspaceId }, orderBy: { createdAt: 'desc' }, take: 50,
-      select: { id: true, status: true, title: true, fileName: true, mimeType: true, createdAt: true, completedAt: true },
+      select: { id: true, status: true, title: true, fileName: true, mimeType: true, createdAt: true, completedAt: true, aiAnalysisStatus: true, aiModel: true, aiEstimatedCostUsd: true },
     });
     return { items: rows };
   }
