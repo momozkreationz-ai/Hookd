@@ -295,6 +295,15 @@ enum UploadTranscriptionStatus {
   FAILED
 }
 
+enum UploadAiAnalysisStatus {
+  NOT_REQUESTED
+  SKIPPED
+  SUCCEEDED
+  FAILED
+  BUDGET_EXCEEDED
+}
+
+
 model UploadAnalysis {
   id                String               @id @default(uuid()) @db.Uuid
   workspaceId       String               @map("workspace_id") @db.Uuid
@@ -315,6 +324,14 @@ model UploadAnalysis {
   transcriptSegments Json?               @map("transcript_segments")
   visualFrames      Json?                @map("visual_frames")
   transcriptionStatus UploadTranscriptionStatus @default(NOT_STARTED) @map("transcription_status")
+  aiAnalysisStatus UploadAiAnalysisStatus @default(NOT_REQUESTED) @map("ai_analysis_status")
+  aiProvider        String?                @map("ai_provider") @db.VarChar(40)
+  aiModel           String?                @map("ai_model") @db.VarChar(120)
+  aiPromptVersion   String?                @map("ai_prompt_version") @db.VarChar(40)
+  aiInputTokens     Int?                   @map("ai_input_tokens")
+  aiOutputTokens    Int?                   @map("ai_output_tokens")
+  aiEstimatedCostUsd Decimal?              @map("ai_estimated_cost_usd") @db.Decimal(12, 8)
+  aiAnalyzedAt      DateTime?              @map("ai_analyzed_at") @db.Timestamptz(6)
   submittedAt       DateTime?            @map("submitted_at") @db.Timestamptz(6)
   completedAt       DateTime?            @map("completed_at") @db.Timestamptz(6)
   failureCode       String?              @map("failure_code") @db.VarChar(80)
