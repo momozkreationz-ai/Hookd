@@ -9,7 +9,7 @@ import { StorageService } from '../storage/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUploadAnalysisDto } from './dto/create-upload-analysis.dto';
 import { MultipartPartsDto } from './dto/multipart-parts.dto';
-import { MULTIPART_PART_SIZE_BYTES, multipartPartCount } from '../storage/storage.service';
+import { MAX_MULTIPART_PARTS, MULTIPART_PART_SIZE_BYTES, multipartPartCount } from '../storage/storage.service';
 
 const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024;
 const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska']);
@@ -58,7 +58,7 @@ export class UploadIntelligenceService {
     if (!['DRAFT', 'READY'].includes(row.status) || row.uploadedAt) throw new BadRequestException('This analysis is not accepting another upload');
     const partSizeBytes = row.multipartPartSizeBytes ?? MULTIPART_PART_SIZE_BYTES;
     const totalParts = multipartPartCount(Number(row.fileSizeBytes), partSizeBytes);
-    if (totalParts < 1 || totalParts > 10000) throw new BadRequestException('Video requires an unsupported number of multipart upload parts');
+    if (totalParts < 1 || totalParts > MAX_MULTIPART_PARTS) throw new BadRequestException('Video requires an unsupported number of multipart upload parts');
     if (row.multipartUploadId && row.assetStorageKey) {
       return { analysisId, partSizeBytes, totalParts, resumed: true };
     }
@@ -120,7 +120,7 @@ export class UploadIntelligenceService {
     })));
     return {
       analysisId, partSizeBytes, totalParts,
-      uploadedParts: uploaded.map(part => ({ partNumber: part.partNumber, size: part.size })),
+      uploadedParts: uploaded.filter(part => requested.includes(part.partNumber)).map(part => ({ partNumber: part.partNumber, size: part.size })),
       parts,
     };
   }
