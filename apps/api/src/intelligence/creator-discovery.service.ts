@@ -112,6 +112,13 @@ export class CreatorDiscoveryService {
         evidenceStatus: match ? 'observed_in_connected_channel' : 'no_matching_channel_evidence' };
     }).sort((a, b) => b.evidenceVideoCount - a.evidenceVideoCount || a.keyword.localeCompare(b.keyword));
 
+    const classificationRecord = await this.prisma.creatorResearchRecord.create({
+      data: { workspaceId, createdByUserId: userId, researchType: 'NICHE_CLASSIFICATION', query: brief.idea.slice(0, 200),
+        result: { classification, sourceVideoPlatformIds: (channel?.videos ?? []).filter(video => terms([video.title, ...video.tags].join(' ')).some(term => keywords.includes(term))).slice(0, 30).map(video => video.platformId),
+          taxonomyVersion: 'creator-niche-taxonomy-v1', collectedAt: new Date().toISOString() },
+        collectedAt: new Date(), expiresAt: new Date(Date.now() + 30 * 86_400_000) },
+    });
+
     const nicheHypotheses = ranked.slice(0, 8).map((item, index) => ({
       label: item.keyword, rank: index + 1,
       rationale: item.evidenceVideoCount
@@ -125,6 +132,7 @@ export class CreatorDiscoveryService {
         goals: brief.goals ?? null, preferredFormats: brief.preferredFormats ?? [] },
       nicheHypotheses,
       semanticClassification: classification,
+      classificationResearchId: classificationRecord.id,
       suggestedContentPillars: ranked.slice(0, 5).map(item => ({
         pillar: item.keyword,
         starterIdea: `A practical beginner-friendly guide to ${item.keyword}`,
