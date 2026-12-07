@@ -1,6 +1,7 @@
 CREATE TYPE "UploadAiAnalysisStatus" AS ENUM ('NOT_REQUESTED', 'SKIPPED', 'SUCCEEDED', 'FAILED', 'BUDGET_EXCEEDED');
 
 ALTER TABLE "upload_analyses"
+  ADD COLUMN "ai_consent_at" TIMESTAMPTZ(6),
   ADD COLUMN "ai_analysis_status" "UploadAiAnalysisStatus" NOT NULL DEFAULT 'NOT_REQUESTED',
   ADD COLUMN "ai_provider" VARCHAR(40),
   ADD COLUMN "ai_model" VARCHAR(120),
