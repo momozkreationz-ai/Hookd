@@ -124,6 +124,7 @@ export class CreatorDiscoveryService {
       brief: { idea: brief.idea, intendedAudience: brief.intendedAudience ?? null,
         goals: brief.goals ?? null, preferredFormats: brief.preferredFormats ?? [] },
       nicheHypotheses,
+      semanticClassification: classification,
       suggestedContentPillars: ranked.slice(0, 5).map(item => ({
         pillar: item.keyword,
         starterIdea: `A practical beginner-friendly guide to ${item.keyword}`,
@@ -132,13 +133,13 @@ export class CreatorDiscoveryService {
       researchCoverage: {
         connectedChannelAvailable: Boolean(channel),
         indexedVideos: channel?.videos.length ?? 0,
-        method: 'lexical_brief_matching',
-        semanticClassificationAvailable: false,
+        method: classification.method,
+        semanticClassificationAvailable: classification.method === 'openai_embeddings',
         externalCompetitorCoverage: false,
       },
       limitations: [
-        'These are exploratory hypotheses, not an AI-validated niche classification.',
-        'Matching is lexical and based on the submitted brief; semantic embeddings are not yet enabled.',
+        'Niche matches are hypotheses; validate them with audience research and observed channel performance.',
+        classification.method === 'lexical_fallback' ? 'Semantic embeddings were unavailable; results use an explicitly labeled lexical fallback.' : 'Semantic matches use text embeddings against a versioned curated niche taxonomy; they are not proof of market demand.',
         'Connected-channel matches are internal evidence only. No external competitor or search-demand data is included.',
         'A lack of matching videos does not prove that a niche is underserved.',
       ],
