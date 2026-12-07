@@ -22,7 +22,8 @@ const cosine = (a: number[], b: number[]) => {
   for (let i = 0; i < Math.min(a.length, b.length); i++) { dot += a[i] * b[i]; aa += a[i] ** 2; bb += b[i] ** 2; }
   return aa && bb ? dot / (Math.sqrt(aa) * Math.sqrt(bb)) : 0;
 };
-\nconst terms = (text: string) => [...new Set(text.toLowerCase().normalize('NFKD')
+
+const terms = (text: string) => [...new Set(text.toLowerCase().normalize('NFKD')
   .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/)
   .filter(word => word.length > 2 && !STOP.has(word) && !/^\d+$/.test(word)))];
 
@@ -78,11 +79,13 @@ export class CreatorDiscoveryService {
       confidence: scored[0]?.overlap ? 'low' : 'insufficient_data',
     };
   }
-\n  async ideas(userId: string, workspaceId: string, brief: CreatorIdeaBriefDto) {
+
+  async ideas(userId: string, workspaceId: string, brief: CreatorIdeaBriefDto) {
     await this.assertWorkspace(userId, workspaceId);
     const briefText = [brief.idea, brief.interests, brief.skills, brief.intendedAudience, brief.goals,
       ...(brief.preferredFormats ?? []), brief.constraints].filter(Boolean).join(' ');
-    const keywords = terms(briefText);\n    const classification = await this.classifyBrief(briefText, keywords);
+    const keywords = terms(briefText);
+    const classification = await this.classifyBrief(briefText, keywords);
     const channel = await this.prisma.youTubeChannel.findFirst({
       where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' },
       include: { videos: { orderBy: { publishedAt: 'desc' }, take: 500,
