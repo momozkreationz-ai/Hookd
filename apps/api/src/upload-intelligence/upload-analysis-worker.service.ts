@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { Worker, Job } from 'bullmq';
 import { Prisma } from '@prisma/client';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,6 +11,7 @@ import { UPLOAD_ANALYSIS_QUEUE } from '../analysis-queue/analysis-queue.service'
 import { deriveTranscriptSignals } from './transcript-signals';
 import { VisualFrameExtractorService } from './visual-frame-extractor.service';
 import { VisualStructureAnalyzerService } from './visual-structure-analyzer.service';
+import { AiVideoAnalyzerService } from './ai-video-analyzer.service';
 
 interface ProbeStream { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; }
 interface ProbeResult { format?: { duration?: string }; streams?: ProbeStream[]; }
@@ -23,7 +24,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
   private readonly logger = new Logger(UploadAnalysisWorkerService.name);
   private worker?: Worker;
 
-  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly visualFrames: VisualFrameExtractorService, private readonly visualStructure: VisualStructureAnalyzerService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly visualFrames: VisualFrameExtractorService, private readonly visualStructure: VisualStructureAnalyzerService, private readonly aiAnalyzer: AiVideoAnalyzerService) {}
 
   onModuleInit(): void {
     if (process.env.UPLOAD_WORKER_ENABLED !== 'true') return;
@@ -129,6 +130,15 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
           transcription = { text: null, segments: null, status: 'FAILED', reason: error instanceof Error ? error.message.slice(0, 500) : 'Audio extraction failed' };
         }
       }
+      const localFrameNames = (await readdir(directory)).filter(name => /^visual-frame-\\d+\\.jpg$/.test(name)).sort();
+      const aiFrames = await Promise.all(extractedFrames.slice(0, 6).map(async (frame, index) => {
+        const name = localFrameNames[index];
+        return name ? { timestampSeconds: frame.timestampSeconds, bytes: await readFile(join(directory, name)) } : null;
+      }));
+      const aiResult = await this.aiAnalyzer.analyze({
+        title: row.title, description: row.description, tags: row.tags, durationSeconds: seconds,
+        transcript: transcription.text, frames: aiFrames.filter((frame): frame is NonNullable<typeof frame> => frame !== null),
+      });
       const findings: Prisma.UploadAnalysisFindingCreateManyInput[] = [{
         analysisId, category: 'MEDIA_TECHNICAL', title: 'Video technical profile',
         explanation: `Hookd verified and inspected the uploaded media. Video stream: ${resolution}; codec: ${video.codec_name ?? 'unknown'}; duration: ${seconds === null ? 'unavailable' : `${seconds}s`}; audio track: ${hasAudio ? 'present' : 'not detected'}.`,
@@ -166,14 +176,26 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
           });
         }
       }
+      for (const insight of aiResult.findings) {
+        findings.push({
+          analysisId, category: 'AI_CONTENT_INSIGHT', title: insight.title,
+          explanation: insight.explanation, recommendation: insight.recommendation,
+          evidence: { source: 'multimodal_ai', category: insight.category, promptVersion: aiResult.promptVersion, ...insight.evidence } as Prisma.InputJsonObject,
+          confidence: insight.confidence, priority: 5,
+        });
+      }
       await this.prisma.$transaction([
-        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT', 'SPEECH_INSIGHT', 'VISUAL_KEYFRAMES', 'VISUAL_STRUCTURE'] } } }),
+        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT', 'SPEECH_INSIGHT', 'VISUAL_KEYFRAMES', 'VISUAL_STRUCTURE', 'AI_CONTENT_INSIGHT'] } } }),
         this.prisma.uploadAnalysisFinding.createMany({ data: findings }),
         this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
           status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null,
           transcriptText: transcription.text, transcriptSegments: transcription.segments ? transcription.segments as unknown as Prisma.InputJsonValue : Prisma.JsonNull, visualFrames: extractedFrames.length ? extractedFrames as unknown as Prisma.InputJsonValue : Prisma.JsonNull, transcriptionStatus: transcription.status,
+          aiAnalysisStatus: aiResult.status, aiProvider: aiResult.provider, aiModel: aiResult.model,
+          aiPromptVersion: aiResult.promptVersion, aiInputTokens: aiResult.inputTokens,
+          aiOutputTokens: aiResult.outputTokens, aiEstimatedCostUsd: aiResult.estimatedCostUsd,
+          aiAnalyzedAt: aiResult.status === 'SUCCEEDED' ? new Date() : null,
         } }),
-        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null, visualFrameCount: extractedFrames.length, visualStructureStatus: visualStructure.status, sceneChangeCount: visualStructure.sceneChangeCount, blackIntervalCount: visualStructure.blackIntervalCount, freezeIntervalCount: visualStructure.freezeIntervalCount } } }),
+        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null, visualFrameCount: extractedFrames.length, visualStructureStatus: visualStructure.status, sceneChangeCount: visualStructure.sceneChangeCount, blackIntervalCount: visualStructure.blackIntervalCount, freezeIntervalCount: visualStructure.freezeIntervalCount, aiAnalysisStatus: aiResult.status, aiProvider: aiResult.provider, aiModel: aiResult.model, aiPromptVersion: aiResult.promptVersion, aiInputTokens: aiResult.inputTokens, aiOutputTokens: aiResult.outputTokens, aiEstimatedCostUsd: aiResult.estimatedCostUsd?.toString() ?? null, aiFindingCount: aiResult.findings.length, aiReason: aiResult.reason ?? null } } }),
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
