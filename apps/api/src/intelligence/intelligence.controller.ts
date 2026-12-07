@@ -1,7 +1,9 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
-import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';\nimport { CompetitorDiscoveryDto } from './dto/competitor-discovery.dto';\nimport { CreatorMarketIntelligenceService } from './creator-market-intelligence.service';
+import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';
+import { CompetitorDiscoveryDto } from './dto/competitor-discovery.dto';
+import { CreatorMarketIntelligenceService } from './creator-market-intelligence.service';
 import { CreatorDiscoveryService } from './creator-discovery.service';
 import { IntelligenceService } from './intelligence.service';
 
@@ -10,7 +12,8 @@ import { IntelligenceService } from './intelligence.service';
 export class IntelligenceController {
   constructor(
     private readonly intelligence: IntelligenceService,
-    private readonly discovery: CreatorDiscoveryService,\n    private readonly market: CreatorMarketIntelligenceService,
+    private readonly discovery: CreatorDiscoveryService,
+    private readonly market: CreatorMarketIntelligenceService,
   ) {}
 
   @Get('overview')
