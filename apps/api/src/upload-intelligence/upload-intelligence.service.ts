@@ -135,7 +135,7 @@ export class UploadIntelligenceService {
     const signed = await this.storage.createPutUrl({ key, mimeType: row.mimeType, fileSizeBytes: Number(row.fileSizeBytes) });
     const authorized = await this.prisma.uploadAnalysis.updateMany({
       where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null },
-      data: { assetStorageKey: key, assetExpiresAt: new Date(Date.now() + signed.expiresIn * 1000), status: 'READY' },
+      data: { assetStorageKey: key, assetExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), status: 'READY' },
     });
     if (authorized.count === 0) throw new BadRequestException('This analysis is no longer accepting an upload');
     await this.prisma.auditLog.create({ data: {
@@ -166,7 +166,6 @@ export class UploadIntelligenceService {
     }
     if (row.uploadedAt) throw new BadRequestException('This upload has already been processed or failed; create a new analysis to retry');
     if (row.status !== 'READY' || !row.assetStorageKey) throw new BadRequestException('No active upload is awaiting completion');
-    if (row.assetExpiresAt && row.assetExpiresAt.getTime() < Date.now()) throw new BadRequestException('Upload authorization expired; request a new upload URL');
     const object = row.multipartUploadId
       ? await this.storage.completeMultipartUpload(row.assetStorageKey, row.multipartUploadId, Number(row.fileSizeBytes), row.mimeType, row.multipartPartSizeBytes ?? MULTIPART_PART_SIZE_BYTES)
       : await this.storage.headObject(row.assetStorageKey);
