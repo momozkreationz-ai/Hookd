@@ -136,27 +136,8 @@ export class AiVideoAnalyzerService {
     };
 
     try {
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          max_tokens: maxOutputTokens,
-          response_format: { type: 'json_schema', json_schema: { name: 'hookd_video_insights', strict: true, schema } },
-          messages: [{ role: 'user', content }],
-        }),
-        signal: AbortSignal.timeout(90_000),
-      });
-      if (!response.ok) {
-        const detail = (await response.text()).slice(0, 400);
-        throw new Error(`AI provider returned HTTP ${response.status}: ${detail}`);
-      }
-      const payload = await response.json() as ProviderResponse;
-      const raw = payload.choices?.[0]?.message?.content;
-      if (!raw) throw new Error('AI provider returned no structured content');
-      const parsed = JSON.parse(raw) as { findings?: unknown };
-      const findings = this.validateFindings(parsed.findings, input.durationSeconds, frames.map(frame => frame.timestampSeconds));
+      const completion = await this.provider.complete({ apiKey, model, maxOutputTokens, schema, content });
+      const findings = this.validateFindings((completion.output as { findings?: unknown }).findings, input.durationSeconds, frames.map(frame => frame.timestampSeconds));
       const inputTokens = Number.isInteger(payload.usage?.prompt_tokens) ? payload.usage!.prompt_tokens! : null;
       const outputTokens = Number.isInteger(payload.usage?.completion_tokens) ? payload.usage!.completion_tokens! : null;
       const actualCost = inputTokens !== null && outputTokens !== null
