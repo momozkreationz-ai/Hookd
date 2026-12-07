@@ -103,7 +103,11 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
     const row = await this.prisma.uploadAnalysis.findUnique({ where: { id: analysisId } });
     if (!row || row.status === 'CANCELLED' || row.status === 'COMPLETED') return;
     if (!row.uploadedAt || !row.assetStorageKey) throw new Error('Verified uploaded asset is missing');
-    await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'ANALYZING', failureCode: null } });
+    const claimed = await this.prisma.uploadAnalysis.updateMany({
+      where: { id: analysisId, status: { in: ['QUEUED', 'FAILED'] } },
+      data: { status: 'ANALYZING', failureCode: null },
+    });
+    if (claimed.count === 0) return;
     const directory = await mkdtemp(join(tmpdir(), 'hookd-analysis-'));
     const filePath = join(directory, 'source-video');
     try {
@@ -200,7 +204,8 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
-      await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'FAILED', failureCode: 'MEDIA_INSPECTION_FAILED' } });
+      const sourceRetentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
+      await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'FAILED', failureCode: 'MEDIA_INSPECTION_FAILED', assetExpiresAt: new Date(Date.now() + sourceRetentionHours * 60 * 60 * 1000) } });
       await this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspection_failed', resource: 'upload_analysis', resourceId: analysisId, metadata: { reason: message.slice(0, 500) } } });
       throw error;
     } finally {
