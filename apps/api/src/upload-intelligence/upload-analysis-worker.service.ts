@@ -125,6 +125,13 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const hasAudio = streams.some(stream => stream.codec_type === 'audio');
       const extractedFrames = await this.visualFrames.extract(filePath, directory, row.workspaceId, analysisId, seconds, video.width ?? 512, video.height ?? 288);
       extractedFrameKeys = extractedFrames.map(frame => frame.storageKey);
+      if (extractedFrames.length) {
+        const retentionDays = Math.min(365, Math.max(1, Number.parseInt(process.env.UPLOAD_DERIVED_ASSET_RETENTION_DAYS || '30', 10) || 30));
+        await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
+          visualFrames: extractedFrames as unknown as Prisma.InputJsonValue,
+          derivedAssetsExpiresAt: new Date(Date.now() + retentionDays * 24 * 60 * 60 * 1000),
+        } });
+      }
       const visualStructure = await this.visualStructure.analyze(filePath);
       let transcription: TranscriptionOutcome = { text: null, segments: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
       if (hasAudio) {
@@ -206,7 +213,10 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
-      await Promise.allSettled(extractedFrameKeys.map(key => this.storage.deletePrivateObject(key)));
+      const frameCleanup = await Promise.allSettled(extractedFrameKeys.map(key => this.storage.deletePrivateObject(key)));
+      if (frameCleanup.every(result => result.status === 'fulfilled') && extractedFrameKeys.length) {
+        await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { visualFrames: Prisma.DbNull, derivedAssetsExpiresAt: null } });
+      }
       const sourceRetentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
       await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'FAILED', failureCode: 'MEDIA_INSPECTION_FAILED', assetExpiresAt: new Date(Date.now() + sourceRetentionHours * 60 * 60 * 1000) } });
       await this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspection_failed', resource: 'upload_analysis', resourceId: analysisId, metadata: { reason: message.slice(0, 500) } } });
