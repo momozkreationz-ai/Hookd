@@ -2,6 +2,8 @@ import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/co
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
 import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';
+import { CompetitorDiscoveryDto } from './dto/competitor-discovery.dto';
+import { CreatorMarketIntelligenceService } from './creator-market-intelligence.service';
 import { CreatorDiscoveryService } from './creator-discovery.service';
 import { IntelligenceService } from './intelligence.service';
 
@@ -11,6 +13,7 @@ export class IntelligenceController {
   constructor(
     private readonly intelligence: IntelligenceService,
     private readonly discovery: CreatorDiscoveryService,
+    private readonly market: CreatorMarketIntelligenceService,
   ) {}
 
   @Get('overview')
@@ -40,6 +43,38 @@ export class IntelligenceController {
     @Body() brief: CreatorIdeaBriefDto,
   ) {
     return this.discovery.ideas(user.sub, workspaceId, brief);
+  }
+
+  @Post('discovery/competitors')
+  discoverCompetitors(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Body() input: CompetitorDiscoveryDto,
+  ) {
+    return this.market.discoverCompetitors(user.sub, workspaceId, input.query, input.seedChannelIds ?? []);
+  }
+
+  @Get('benchmarks')
+  benchmarks(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('windowDays') windowDays?: string,
+  ) {
+    return this.market.benchmarks(user.sub, workspaceId, windowDays ? Number(windowDays) : 30);
+  }
+
+  @Get('market-trends')
+  marketTrends(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('windowDays') windowDays?: string,
+  ) {
+    return this.market.marketTrends(user.sub, workspaceId, windowDays ? Number(windowDays) : 30);
+  }
+
+  @Get('research')
+  research(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
+    return this.market.latestResearch(user.sub, workspaceId);
   }
 
   @Get('trends')

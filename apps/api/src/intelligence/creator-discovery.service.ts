@@ -3,6 +3,26 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';
 
 const STOP = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top']);
+
+const NICHE_TAXONOMY = [
+  { niche: 'Education', subNiche: 'Practical tutorials and how-to', themes: ['tutorial','guide','learn','lesson','how to','explained'] },
+  { niche: 'Technology', subNiche: 'Software, apps and AI', themes: ['software','technology','app','coding','artificial intelligence','ai tools'] },
+  { niche: 'Business', subNiche: 'Entrepreneurship and small business', themes: ['business','entrepreneur','startup','marketing','sales','side hustle'] },
+  { niche: 'Personal finance', subNiche: 'Money skills and investing education', themes: ['finance','budget','saving','investing','money','debt'] },
+  { niche: 'Health and fitness', subNiche: 'Fitness and healthy living', themes: ['fitness','workout','nutrition','health','exercise','wellness'] },
+  { niche: 'Food', subNiche: 'Cooking and food discovery', themes: ['food','cooking','recipe','restaurant','baking','meal'] },
+  { niche: 'Entertainment', subNiche: 'Comedy and personality-led content', themes: ['comedy','funny','reaction','entertainment','challenge','storytime'] },
+  { niche: 'Lifestyle', subNiche: 'Daily life, travel and personal development', themes: ['lifestyle','travel','fashion','beauty','productivity','personal growth'] },
+  { niche: 'Gaming', subNiche: 'Gameplay and gaming commentary', themes: ['gaming','gameplay','gamer','walkthrough','esports','stream'] },
+  { niche: 'Creative arts', subNiche: 'Photography, filmmaking and design', themes: ['photography','filmmaking','video editing','design','music','art'] },
+];
+
+const cosine = (a: number[], b: number[]) => {
+  let dot = 0, aa = 0, bb = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) { const av = a[i] ?? 0; const bv = b[i] ?? 0; dot += av * bv; aa += av ** 2; bb += bv ** 2; }
+  return aa && bb ? dot / (Math.sqrt(aa) * Math.sqrt(bb)) : 0;
+};
+
 const terms = (text: string) => [...new Set(text.toLowerCase().normalize('NFKD')
   .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/)
   .filter(word => word.length > 2 && !STOP.has(word) && !/^\d+$/.test(word)))];
@@ -19,11 +39,53 @@ export class CreatorDiscoveryService {
     if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
   }
 
+
+  private async classifyBrief(briefText: string, keywords: string[]) {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (apiKey) {
+      try {
+        const labels = NICHE_TAXONOMY.map(item => `${item.niche}: ${item.subNiche}. ${item.themes.join(', ')}`);
+        const response = await fetch('https://api.openai.com/v1/embeddings', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: process.env.CREATOR_EMBEDDING_MODEL || 'text-embedding-3-small', input: [briefText.slice(0, 5000), ...labels] }),
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!response.ok) throw new Error(`Embedding provider returned HTTP ${response.status}`);
+        const body = await response.json() as { data?: Array<{ embedding: number[]; index: number }> };
+        const vectors = (body.data ?? []).sort((a,b)=>a.index-b.index).map(row=>row.embedding);
+        if (vectors.length !== labels.length + 1 || !vectors[0]?.length) throw new Error('Embedding response was incomplete');
+        const matches = NICHE_TAXONOMY.map((item,index)=>({ ...item, similarity: cosine(vectors[0]!, vectors[index+1]!) }))
+          .sort((a,b)=>b.similarity-a.similarity).slice(0,5);
+        return {
+          method: 'openai_embeddings', provider: 'openai',
+          model: process.env.CREATOR_EMBEDDING_MODEL || 'text-embedding-3-small',
+          promptVersion: 'creator-niche-taxonomy-v1',
+          primary: matches[0] ? { niche: matches[0].niche, subNiche: matches[0].subNiche, similarity: Number(matches[0].similarity.toFixed(4)) } : null,
+          adjacent: matches.slice(1).map(item=>({ niche:item.niche, subNiche:item.subNiche, similarity:Number(item.similarity.toFixed(4)) })),
+          confidence: (matches[0]?.similarity ?? 0) >= 0.78 ? 'high' : (matches[0]?.similarity ?? 0) >= 0.62 ? 'medium' : 'low',
+        };
+      } catch {
+        // The deterministic fallback is explicit and never presented as a semantic result.
+      }
+    }
+    const text = new Set(keywords);
+    const scored = NICHE_TAXONOMY.map(item=>({ ...item, overlap:item.themes.reduce((sum,theme)=>sum+(text.has(theme)?1:terms(theme).some(t=>text.has(t))?0.5:0),0) }))
+      .sort((a,b)=>b.overlap-a.overlap).slice(0,5);
+    return {
+      method: 'lexical_fallback', provider: null, model: null, promptVersion: 'creator-niche-taxonomy-v1',
+      primary: scored[0] ? { niche: scored[0].niche, subNiche: scored[0].subNiche, similarity: null } : null,
+      adjacent: scored.slice(1).map(item=>({ niche:item.niche, subNiche:item.subNiche, similarity:null })),
+      confidence: scored[0]?.overlap ? 'low' : 'insufficient_data',
+    };
+  }
+
   async ideas(userId: string, workspaceId: string, brief: CreatorIdeaBriefDto) {
     await this.assertWorkspace(userId, workspaceId);
     const briefText = [brief.idea, brief.interests, brief.skills, brief.intendedAudience, brief.goals,
       ...(brief.preferredFormats ?? []), brief.constraints].filter(Boolean).join(' ');
     const keywords = terms(briefText);
+    const classification = await this.classifyBrief(briefText, keywords);
     const channel = await this.prisma.youTubeChannel.findFirst({
       where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' },
       include: { videos: { orderBy: { publishedAt: 'desc' }, take: 500,
@@ -50,6 +112,13 @@ export class CreatorDiscoveryService {
         evidenceStatus: match ? 'observed_in_connected_channel' : 'no_matching_channel_evidence' };
     }).sort((a, b) => b.evidenceVideoCount - a.evidenceVideoCount || a.keyword.localeCompare(b.keyword));
 
+    const classificationRecord = await this.prisma.creatorResearchRecord.create({
+      data: { workspaceId, createdByUserId: userId, researchType: 'NICHE_CLASSIFICATION', query: brief.idea.slice(0, 200),
+        result: { classification, sourceVideoPlatformIds: (channel?.videos ?? []).filter(video => terms([video.title, ...video.tags].join(' ')).some(term => keywords.includes(term))).slice(0, 30).map(video => video.platformId),
+          taxonomyVersion: 'creator-niche-taxonomy-v1', collectedAt: new Date().toISOString() },
+        collectedAt: new Date(), expiresAt: new Date(Date.now() + 30 * 86_400_000) },
+    });
+
     const nicheHypotheses = ranked.slice(0, 8).map((item, index) => ({
       label: item.keyword, rank: index + 1,
       rationale: item.evidenceVideoCount
@@ -62,6 +131,8 @@ export class CreatorDiscoveryService {
       brief: { idea: brief.idea, intendedAudience: brief.intendedAudience ?? null,
         goals: brief.goals ?? null, preferredFormats: brief.preferredFormats ?? [] },
       nicheHypotheses,
+      semanticClassification: classification,
+      classificationResearchId: classificationRecord.id,
       suggestedContentPillars: ranked.slice(0, 5).map(item => ({
         pillar: item.keyword,
         starterIdea: `A practical beginner-friendly guide to ${item.keyword}`,
@@ -70,13 +141,13 @@ export class CreatorDiscoveryService {
       researchCoverage: {
         connectedChannelAvailable: Boolean(channel),
         indexedVideos: channel?.videos.length ?? 0,
-        method: 'lexical_brief_matching',
-        semanticClassificationAvailable: false,
+        method: classification.method,
+        semanticClassificationAvailable: classification.method === 'openai_embeddings',
         externalCompetitorCoverage: false,
       },
       limitations: [
-        'These are exploratory hypotheses, not an AI-validated niche classification.',
-        'Matching is lexical and based on the submitted brief; semantic embeddings are not yet enabled.',
+        'Niche matches are hypotheses; validate them with audience research and observed channel performance.',
+        classification.method === 'lexical_fallback' ? 'Semantic embeddings were unavailable; results use an explicitly labeled lexical fallback.' : 'Semantic matches use text embeddings against a versioned curated niche taxonomy; they are not proof of market demand.',
         'Connected-channel matches are internal evidence only. No external competitor or search-demand data is included.',
         'A lack of matching videos does not prove that a niche is underserved.',
       ],

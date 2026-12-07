@@ -1,25 +1,31 @@
 # Creator Intelligence API
 
-The first intelligence milestone turns authorized YouTube channel snapshots into explainable, channel-specific signals.
+All routes require a valid Hookd access token and active workspace membership.
 
-All routes require a valid Hookd access token and active workspace membership:
+## Channel intelligence
 
 - `GET /api/v1/intelligence/workspaces/:workspaceId/overview`
 - `GET /api/v1/intelligence/workspaces/:workspaceId/outliers`
 - `GET /api/v1/intelligence/workspaces/:workspaceId/topics`
 - `GET /api/v1/intelligence/workspaces/:workspaceId/opportunities`
+- `GET /api/v1/intelligence/workspaces/:workspaceId/trends?window=7d|30d|90d`
 
-## Current capabilities
+## Creator discovery and market intelligence
 
-- Channel overview with tracked views, recent publishing activity, median daily view velocity, and top-performing videos.
-- Outlier screening using daily view velocity relative to the connected channel's median.
-- Lightweight topic extraction from video titles and tags.
-- Topic-level opportunity hints with example titles, performance signals, confidence labels, and explicit limitations.
+- `POST /api/v1/intelligence/workspaces/:workspaceId/discovery/ideas`
+- `POST /api/v1/intelligence/workspaces/:workspaceId/discovery/competitors`
+- `GET /api/v1/intelligence/workspaces/:workspaceId/benchmarks?windowDays=7|30|90`
+- `GET /api/v1/intelligence/workspaces/:workspaceId/market-trends?windowDays=7|30|90`
+- `GET /api/v1/intelligence/workspaces/:workspaceId/research`
 
-## Methodology and limitations
+See [Creator Intelligence Phase 2](./CREATOR-INTELLIGENCE-PHASE-2.md) for request behavior, configuration, score methodology, quota implications, provenance, privacy boundaries and limitations.
 
-The current engine is a deterministic baseline, not a trained machine-learning model. It uses up to 500 public or unlisted videos from the connected channel and the two most recent stored metric snapshots per video. When two snapshots exist, velocity is estimated from the change in views between captures; otherwise lifetime views divided by video age is used as a fallback.
+## Current methodology
 
-Outlier scores are within-channel comparisons. They are not normalized across channels and do not establish causation. Topic extraction is keyword-based, not semantic. Opportunity hints do not yet include competitor coverage, search demand, audience demographics, or cross-channel trend data. Confidence labels reflect sample coverage, not statistical confidence intervals.
-
-The next intelligence iteration should add authorized public competitor discovery, comparable-channel benchmarks, time-windowed trend signals, and semantic topic clustering with evidence provenance.
+- Connected-channel insights use authorized public/unlisted channel video metadata and stored metric snapshots.
+- Outlier scores are within-channel comparisons; they do not establish causation.
+- Idea-to-niche classification uses OpenAI embeddings against a curated taxonomy when configured, otherwise an explicitly labeled lexical fallback.
+- Competitor discovery and market research use official YouTube Data API v3 public endpoints only.
+- Public competitor benchmarking uses like-for-like publication windows, sample sizes and lifetime views divided by video age as a proxy for daily view velocity. It is not private Studio analytics.
+- Opportunity scores expose their component breakdown and evidence references. They are prioritization heuristics, not probabilities or proof of unmet demand.
+- Trend analysis compares equal-length windows and labels insufficient baselines rather than inferring momentum from missing data.

@@ -39,6 +39,7 @@ model User {
   youtubeOAuthStates YouTubeOAuthState[]
   youtubeCredentials YouTubeCredential[]
   uploadAnalyses UploadAnalysis[]
+  creatorResearchRecords CreatorResearchRecord[]
 
   @@map("users")
 }
@@ -85,6 +86,7 @@ model Workspace {
   youtubeChannels YouTubeChannel[]
   youtubeSyncRuns YouTubeSyncRun[]
   uploadAnalyses UploadAnalysis[]
+  creatorResearchRecords CreatorResearchRecord[]
   @@index([status, createdAt])
   @@map("workspaces")
 }
@@ -364,4 +366,22 @@ model UploadAnalysisFinding {
 
   @@index([analysisId, priority])
   @@map("upload_analysis_findings")
+}
+
+
+model CreatorResearchRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  workspaceId    String   @map("workspace_id") @db.Uuid
+  createdByUserId String  @map("created_by_user_id") @db.Uuid
+  researchType   String   @map("research_type") @db.VarChar(40)
+  query          String   @db.VarChar(200)
+  result         Json
+  collectedAt    DateTime @default(now()) @map("collected_at") @db.Timestamptz(6)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy      User @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, researchType, collectedAt])
+  @@index([workspaceId, expiresAt])
+  @@map("creator_research_records")
 }

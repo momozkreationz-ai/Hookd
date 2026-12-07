@@ -126,27 +126,51 @@ export class IntelligenceService {
 
   async opportunities(userId: string, workspaceId: string) {
     const { videos } = await this.load(userId, workspaceId);
-    const groups = new Map<string, { count: number; totalViews: number; outlierTotal: number; examples: string[] }>();
+    const research = await this.prisma.creatorResearchRecord.findFirst({
+      where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } },
+      orderBy: { collectedAt: 'desc' },
+    });
+    const researchResult = research?.result as { candidates?: Array<{ channelId: string; title: string; description: string }> } | undefined;
+    const competitors = researchResult?.candidates ?? [];
+    const groups = new Map<string, { count: number; totalViews: number; outlierTotal: number; examples: string[]; sourceRefs: string[] }>();
     for (const video of videos) {
       for (const word of new Set([...tokens(video.title), ...video.tags.flatMap(tokens)])) {
-        const group = groups.get(word) ?? { count: 0, totalViews: 0, outlierTotal: 0, examples: [] };
+        const group = groups.get(word) ?? { count: 0, totalViews: 0, outlierTotal: 0, examples: [], sourceRefs: [] };
         group.count += 1; group.totalViews += video.views; group.outlierTotal += video.outlierScore;
-        if (group.examples.length < 2) group.examples.push(video.title);
+        if (group.examples.length < 3) group.examples.push(video.title);
+        if (group.sourceRefs.length < 10) group.sourceRefs.push(video.platformId);
         groups.set(word, group);
       }
     }
-    const ranked = [...groups.entries()].filter(([, value]) => value.count >= 2)
-      .map(([topic, value]) => ({ topic, videoCount: value.count, averageViews: Math.round(value.totalViews / value.count),
-        averageOutlierScore: Number((value.outlierTotal / value.count).toFixed(2)), exampleTitles: value.examples }))
-      .sort((a, b) => b.averageOutlierScore - a.averageOutlierScore || a.videoCount - b.videoCount).slice(0, 15);
+    const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
+    const ranked = [...groups.entries()].filter(([, value]) => value.count >= 2).map(([topic, value]) => {
+      const averageOutlierScore = value.outlierTotal / value.count;
+      const matchingCompetitors = competitors.filter(candidate => tokens(`${candidate.title} ${candidate.description}`).includes(topic));
+      const scoreComponents = {
+        observedPerformance: Number(clamp((averageOutlierScore / 3) * 40, 40).toFixed(1)),
+        repeatCoverage: Number(clamp((value.count / 5) * 20, 20).toFixed(1)),
+        connectedSampleCoverage: Number(clamp((videos.length / 25) * 20, 20).toFixed(1)),
+        publicCompetitorEvidence: Number(clamp(competitors.length ? matchingCompetitors.length / competitors.length * 20 : 0, 20).toFixed(1)),
+      };
+      const opportunityScore = Number(Object.values(scoreComponents).reduce((sum, score) => sum + score, 0).toFixed(1));
+      return { topic, videoCount: value.count, averageViews: Math.round(value.totalViews / value.count),
+        averageOutlierScore: Number(averageOutlierScore.toFixed(2)), exampleTitles: value.examples,
+        evidence: { source: 'workspace_connected_channel', videoPlatformIds: value.sourceRefs,
+          competitorResearchId: research?.id ?? null, competitorCandidatesObserved: competitors.length,
+          matchingPublicCandidates: matchingCompetitors.length },
+        scoreComponents, opportunityScore,
+        rationale: 'Prioritizes research candidates using observed channel performance, repeat coverage, sample coverage and available public competitor metadata. It does not estimate demand or prove a market gap.',
+        confidence: videos.length >= 20 && value.count >= 3 && competitors.length >= 5 ? 'medium' : 'low' };
+    }).sort((a, b) => b.opportunityScore - a.opportunityScore).slice(0, 15);
     return {
-      sampleSize: videos.length,
-      opportunities: ranked.map(item => ({ ...item, rationale: item.averageOutlierScore > 1.25
-        ? 'This topic appears in multiple videos and has above-baseline velocity in this channel.'
-        : 'This topic has repeat coverage and may be worth testing with a distinct angle.',
-        confidence: videos.length >= 20 && item.videoCount >= 3 ? 'medium' : 'low' })),
-      limitations: ['Recommendations are based only on this connected channel’s public and unlisted video metadata and available snapshots.',
-        'A low video count is not proof of unmet audience demand. Cross-channel competition and search-demand evidence are not yet included.'],
+      sampleSize: videos.length, competitorSampleSize: competitors.length, opportunities: ranked,
+      scoring: { maximum: 100, components: ['observedPerformance','repeatCoverage','connectedSampleCoverage','publicCompetitorEvidence'],
+        note: 'Missing competitor research contributes zero competitor-evidence points and lowers confidence; it is not treated as low competition.' },
+      evidenceFreshness: research?.collectedAt.toISOString() ?? null,
+      limitations: ['Uses this connected channel and sampled public competitor channel metadata when available.',
+        'Public channel titles and descriptions are weak evidence of topic coverage; absence of a match does not mean absence of competition.',
+        'A low video count is not proof of unmet audience demand. Search demand and audience intent are not inferred.',
+        'Scores are prioritization heuristics, not probabilities or causal estimates.'],
     };
   }
 
