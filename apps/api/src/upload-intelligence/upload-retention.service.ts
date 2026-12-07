@@ -55,18 +55,23 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true },
     });
     for (const row of rows) {
+      const claimed = await this.prisma.uploadAnalysis.updateMany({
+        where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null },
+        data: { status: 'CANCELLED', failureCode: 'UPLOAD_EXPIRED' },
+      });
+      if (claimed.count === 0) continue;
       if (row.assetStorageKey) {
         try {
           await this.storage.deletePrivateObject(row.assetStorageKey);
+          await this.prisma.uploadAnalysis.updateMany({
+            where: { id: row.id, status: 'CANCELLED', assetStorageKey: row.assetStorageKey },
+            data: { assetStorageKey: null, assetExpiresAt: null },
+          });
         } catch (error) {
+          // Keep the key and expiry metadata so the terminal-source sweep retries it.
           this.logger.warn(`Could not remove abandoned upload ${row.id}: ${error instanceof Error ? error.message : 'storage error'}`);
-          continue;
         }
       }
-      await this.prisma.uploadAnalysis.updateMany({
-        where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null },
-        data: { status: 'CANCELLED', failureCode: 'UPLOAD_EXPIRED', assetStorageKey: null, assetExpiresAt: null },
-      });
       await this.prisma.auditLog.create({ data: {
         workspaceId: row.workspaceId, actorUserId: row.createdByUserId,
         action: 'upload_analysis.abandoned_upload_expired', resource: 'upload_analysis',
