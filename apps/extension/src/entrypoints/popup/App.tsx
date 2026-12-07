@@ -55,6 +55,15 @@ export default function App() {
   }, [session?.accessToken, workspaceId]);
 
   useEffect(() => {
+    if (!session?.accessToken || !workspaceId) { setHistory([]); return; }
+    let active = true;
+    void request<{ items: Analysis[] }>(`/upload-intelligence/workspaces/${workspaceId}/analyses`, session.accessToken)
+      .then(result => { if (active) setHistory(result.items || []); })
+      .catch(error => { if (active) setMessage(error instanceof Error ? error.message : 'Could not load analysis history.'); });
+    return () => { active = false; };
+  }, [session?.accessToken, workspaceId]);
+
+  useEffect(() => {
     if (!analysis || !session?.accessToken || ['COMPLETED', 'FAILED', 'CANCELLED'].includes(analysis.status)) return;
     const timer = window.setInterval(() => {
       void refreshAnalysis(analysis.id).catch(error => setMessage(error instanceof Error ? error.message : 'Could not refresh analysis.'));
@@ -195,6 +204,11 @@ export default function App() {
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
+        <section style={{ marginTop: 12, padding: 10, border: '1px solid #34445f', borderRadius: 8 }}>
+          <strong style={{ fontSize: 12 }}>Recent analyses</strong>
+          {history.slice(0, 8).map(item => <button key={item.id} onClick={() => { setAnalysis(null); setDraftId(''); void refreshAnalysis(item.id); }} style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 7, padding: 7, background: '#111d30', border: 0, borderRadius: 5, color: '#dce8fa', cursor: 'pointer', fontSize: 11 }}>{item.title} · {item.status}</button>)}
+          {!history.length && <p style={{ color: '#7f91aa', fontSize: 10 }}>Your recent analyses will appear here.</p>}
+        </section>
         <label style={{ display: 'block', marginTop: 12, padding: 12, border: '1px solid #34445f', borderRadius: 9, fontSize: 12 }}>
           <strong>Select video</strong>
           <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); setAiConsent(false); setAnalysis(null); setDraftId(''); }} style={{ display: 'block', marginTop: 9, width: '100%' }} />
