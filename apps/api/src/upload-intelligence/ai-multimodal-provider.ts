@@ -22,6 +22,7 @@ export class OpenAiMultimodalProvider implements AiMultimodalProvider {
   async complete(input: {
     apiKey: string;
     model: string;
+    systemPrompt: string;
     maxOutputTokens: number;
     schema: Record<string, unknown>;
     content: Array<Record<string, unknown>>;
