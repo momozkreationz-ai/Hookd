@@ -10,6 +10,7 @@ import { StorageService } from '../storage/storage.service';
 import { UPLOAD_ANALYSIS_QUEUE } from '../analysis-queue/analysis-queue.service';
 import { deriveTranscriptSignals } from './transcript-signals';
 import { VisualFrameExtractorService } from './visual-frame-extractor.service';
+import { VisualStructureAnalyzerService } from './visual-structure-analyzer.service';
 
 interface ProbeStream { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; }
 interface ProbeResult { format?: { duration?: string }; streams?: ProbeStream[]; }
@@ -22,7 +23,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
   private readonly logger = new Logger(UploadAnalysisWorkerService.name);
   private worker?: Worker;
 
-  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly visualFrames: VisualFrameExtractorService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly visualFrames: VisualFrameExtractorService, private readonly visualStructure: VisualStructureAnalyzerService) {}
 
   onModuleInit(): void {
     if (process.env.UPLOAD_WORKER_ENABLED !== 'true') return;
@@ -117,6 +118,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const resolution = video.width && video.height ? `${video.width}×${video.height}` : 'Unknown';
       const hasAudio = streams.some(stream => stream.codec_type === 'audio');
       const extractedFrames = await this.visualFrames.extract(filePath, directory, row.workspaceId, analysisId, seconds, video.width ?? 512, video.height ?? 288);
+      const visualStructure = await this.visualStructure.analyze(filePath);
       let transcription: TranscriptionOutcome = { text: null, segments: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
       if (hasAudio) {
         const audioPath = join(directory, 'audio.mp3');
@@ -148,6 +150,13 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         evidence: { frameCount: extractedFrames.length, timestampsSeconds: extractedFrames.map(frame => frame.timestampSeconds), sampling: 'evenly_spaced_max_12', imageWidthLimit: 512 },
         confidence: 'HIGH' as const, priority: 3,
       });
+      if (visualStructure.status === 'SUCCEEDED' && (visualStructure.sceneChangeCount || visualStructure.blackIntervalCount || visualStructure.freezeIntervalCount)) findings.push({
+        analysisId, category: 'VISUAL_STRUCTURE', title: 'Visual structure signals',
+        explanation: `A deterministic scan sampled the video at 2 frames per second and detected ${visualStructure.sceneChangeCount} scene-change candidates, ${visualStructure.blackIntervalCount} black-screen intervals and ${visualStructure.freezeIntervalCount} possible freeze intervals.`,
+        recommendation: 'Review the flagged timestamps in context. Scene-change candidates and black/freeze thresholds are technical clues, not judgements of editing quality, storytelling or viewer retention.',
+        evidence: { sampledFramesPerSecond: visualStructure.sampledFramesPerSecond, sceneChangeCount: visualStructure.sceneChangeCount, sceneChangeTimestampsSeconds: visualStructure.sceneChangeTimestampsSeconds, blackIntervalCount: visualStructure.blackIntervalCount, blackIntervals: visualStructure.blackIntervals, freezeIntervalCount: visualStructure.freezeIntervalCount, freezeIntervals: visualStructure.freezeIntervals, thresholds: { sceneChangeScore: 12, blackDurationSeconds: 1, freezeDurationSeconds: 3, freezeNoiseDb: -50 } } as unknown as Prisma.InputJsonObject,
+        confidence: 'MEDIUM' as const, priority: 4,
+      });
       if (transcription.text) {
         for (const signal of deriveTranscriptSignals(transcription.text)) {
           findings.push({
@@ -158,13 +167,13 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         }
       }
       await this.prisma.$transaction([
-        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT', 'SPEECH_INSIGHT', 'VISUAL_KEYFRAMES'] } } }),
+        this.prisma.uploadAnalysisFinding.deleteMany({ where: { analysisId, category: { in: ['MEDIA_TECHNICAL', 'SPEECH_TRANSCRIPT', 'SPEECH_INSIGHT', 'VISUAL_KEYFRAMES', 'VISUAL_STRUCTURE'] } } }),
         this.prisma.uploadAnalysisFinding.createMany({ data: findings }),
         this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: {
           status: 'COMPLETED', durationSeconds: seconds ?? row.durationSeconds, completedAt: new Date(), failureCode: null,
           transcriptText: transcription.text, transcriptSegments: transcription.segments ? transcription.segments as unknown as Prisma.InputJsonValue : Prisma.JsonNull, visualFrames: extractedFrames.length ? extractedFrames as unknown as Prisma.InputJsonValue : Prisma.JsonNull, transcriptionStatus: transcription.status,
         } }),
-        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null, visualFrameCount: extractedFrames.length } } }),
+        this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null, visualFrameCount: extractedFrames.length, visualStructureStatus: visualStructure.status, sceneChangeCount: visualStructure.sceneChangeCount, blackIntervalCount: visualStructure.blackIntervalCount, freezeIntervalCount: visualStructure.freezeIntervalCount } } }),
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
