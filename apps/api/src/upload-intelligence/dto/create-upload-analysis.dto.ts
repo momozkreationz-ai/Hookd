@@ -26,7 +26,8 @@ export class CreateUploadAnalysisDto {
 
   @IsBoolean()
   consentToAnalysis!: boolean;
-}
 
+  // AI processing is a separate, optional consent from basic media inspection.
   @IsOptional() @IsBoolean()
   consentToAiAnalysis?: boolean;
+}
