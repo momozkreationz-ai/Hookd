@@ -41,6 +41,9 @@ model User {
   uploadAnalyses UploadAnalysis[]
   uploadFindingFeedback UploadAnalysisFindingFeedback[]
   creatorResearchRecords CreatorResearchRecord[]
+  savedWorkspaceItems SavedWorkspaceItem[]
+  workspaceReports WorkspaceReport[]
+  assistantMessages WorkspaceAssistantMessage[]
 
   @@map("users")
 }
@@ -89,6 +92,9 @@ model Workspace {
   uploadAnalyses UploadAnalysis[]
   uploadFindingFeedback UploadAnalysisFindingFeedback[]
   creatorResearchRecords CreatorResearchRecord[]
+  savedWorkspaceItems SavedWorkspaceItem[]
+  workspaceReports WorkspaceReport[]
+  assistantMessages WorkspaceAssistantMessage[]
   @@index([status, createdAt])
   @@map("workspaces")
 }
@@ -417,4 +423,49 @@ model CreatorResearchRecord {
   @@index([workspaceId, researchType, collectedAt])
   @@index([workspaceId, expiresAt])
   @@map("creator_research_records")
+}
+
+model SavedWorkspaceItem {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+  createdByUserId String @map("created_by_user_id") @db.Uuid
+  itemType String @map("item_type") @db.VarChar(32)
+  title String @db.VarChar(240)
+  url String? @db.VarChar(1000)
+  notes String? @db.Text
+  metadata Json @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, createdAt])
+  @@map("saved_workspace_items")
+}
+
+model WorkspaceReport {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+  createdByUserId String @map("created_by_user_id") @db.Uuid
+  title String @db.VarChar(180)
+  report Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, createdAt])
+  @@map("workspace_reports")
+}
+
+model WorkspaceAssistantMessage {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  prompt String @db.VarChar(2000)
+  answer String @db.Text
+  model String? @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, createdAt])
+  @@index([userId, createdAt])
+  @@map("workspace_assistant_messages")
 }
