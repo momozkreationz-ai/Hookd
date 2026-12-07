@@ -30,7 +30,7 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       const now = new Date();
-      await this.expireAbandonedUploads(new Date(now.getTime() - INCOMPLETE_UPLOAD_MAX_AGE_MS));
+      await this.expireAbandonedUploads(new Date(now.getTime() - INCOMPLETE_UPLOAD_MAX_AGE_MS), now);
       await this.expireSourceVideos(now);
       await this.expireDerivedFrames(now);
     } catch (error) {
@@ -40,12 +40,15 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async expireAbandonedUploads(olderThan: Date): Promise<void> {
+  private async expireAbandonedUploads(olderThan: Date, now: Date): Promise<void> {
     const rows = await this.prisma.uploadAnalysis.findMany({
       where: {
         status: { in: ['DRAFT', 'READY'] },
         uploadedAt: null,
-        createdAt: { lte: olderThan },
+        OR: [
+          { assetStorageKey: null, createdAt: { lte: olderThan } },
+          { assetStorageKey: { not: null }, assetExpiresAt: { lte: now } },
+        ],
       },
       take: BATCH_SIZE,
       orderBy: { createdAt: 'asc' },
