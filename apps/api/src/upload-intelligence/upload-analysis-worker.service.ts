@@ -142,21 +142,21 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const findings: Prisma.UploadAnalysisFindingCreateManyInput[] = [{
         analysisId, category: 'MEDIA_TECHNICAL', title: 'Video technical profile',
         explanation: `Hookd verified and inspected the uploaded media. Video stream: ${resolution}; codec: ${video.codec_name ?? 'unknown'}; duration: ${seconds === null ? 'unavailable' : `${seconds}s`}; audio track: ${hasAudio ? 'present' : 'not detected'}.`,
-        recommendation: hasAudio ? 'Technical inspection is complete. Review the transcript evidence when available; hook quality, pacing and competitor comparisons require further analysis.' : 'No audio track was detected. Confirm this is intentional before publishing; content-level recommendations require further analysis.',
+        recommendation: hasAudio ? 'Technical inspection is complete. Review the transcript and any consented AI findings below; competitor comparisons require a separately connected evidence dataset.' : 'No audio track was detected. Confirm this is intentional before publishing; content-level recommendations require further analysis.',
         evidence: { width: video.width ?? null, height: video.height ?? null, resolution, videoCodec: video.codec_name ?? null, frameRate: video.avg_frame_rate ?? null, durationSeconds: seconds, hasAudio, fileSizeBytes: file.size, inspectedAt: new Date().toISOString() } as Prisma.InputJsonObject,
         confidence: 'HIGH' as const, priority: 1,
       }];
       if (transcription.text) findings.push({
         analysisId, category: 'SPEECH_TRANSCRIPT', title: 'Spoken content transcript',
         explanation: `Speech transcription completed with ${transcription.text.trim().split(/\\s+/).filter(Boolean).length} words. The transcript is stored with this analysis for subsequent content understanding.`,
-        recommendation: 'Review the transcript for accuracy. Hook, narrative structure, topic coverage and call-to-action evaluation will be added in the next intelligence stage.',
+        recommendation: 'Review the transcript for accuracy. Where AI interpretation was separately authorized and available, related evidence-backed findings appear below.',
         evidence: { wordCount: transcription.text.trim().split(/\\s+/).filter(Boolean).length, excerpt: transcription.text.slice(0, 700), providerModel: process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1', timedSegmentCount: transcription.segments?.length ?? 0 } as Prisma.InputJsonObject,
         confidence: 'MEDIUM' as const, priority: 2,
       });
       if (extractedFrames.length) findings.push({
         analysisId, category: 'VISUAL_KEYFRAMES', title: 'Representative visual frames extracted',
         explanation: `Hookd sampled ${extractedFrames.length} evenly spaced frames from the uploaded video and stored them privately for subsequent visual review.`,
-        recommendation: 'Review the sampled frames for visual context, on-screen text, scene variety and thumbnail candidates. This release extracts frames but does not yet interpret their visual content.',
+        recommendation: 'Review sampled frames for visual context, on-screen text, scene variety and thumbnail candidates. Consented AI findings may interpret these samples, but cannot represent every frame in the full video.',
         evidence: { frameCount: extractedFrames.length, timestampsSeconds: extractedFrames.map(frame => frame.timestampSeconds), sampling: 'evenly_spaced_max_12', imageWidthLimit: 512 },
         confidence: 'HIGH' as const, priority: 3,
       });
