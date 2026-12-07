@@ -194,6 +194,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
           aiPromptVersion: aiResult.promptVersion, aiInputTokens: aiResult.inputTokens,
           aiOutputTokens: aiResult.outputTokens, aiEstimatedCostUsd: aiResult.estimatedCostUsd,
           aiAnalyzedAt: aiResult.status === 'SUCCEEDED' ? new Date() : null,
+          derivedAssetsExpiresAt: extractedFrames.length ? new Date(Date.now() + Math.min(365, Math.max(1, Number.parseInt(process.env.UPLOAD_DERIVED_ASSET_RETENTION_DAYS || '30', 10) || 30)) * 24 * 60 * 60 * 1000) : null,
         } }),
         this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspected', resource: 'upload_analysis', resourceId: analysisId, metadata: { resolution, durationSeconds: seconds, hasAudio, transcriptionStatus: transcription.status, transcriptionReason: transcription.reason ?? null, visualFrameCount: extractedFrames.length, visualStructureStatus: visualStructure.status, sceneChangeCount: visualStructure.sceneChangeCount, blackIntervalCount: visualStructure.blackIntervalCount, freezeIntervalCount: visualStructure.freezeIntervalCount, aiAnalysisStatus: aiResult.status, aiProvider: aiResult.provider, aiModel: aiResult.model, aiPromptVersion: aiResult.promptVersion, aiInputTokens: aiResult.inputTokens, aiOutputTokens: aiResult.outputTokens, aiEstimatedCostUsd: aiResult.estimatedCostUsd?.toString() ?? null, aiFindingCount: aiResult.findings.length, aiReason: aiResult.reason ?? null } } }),
       ]);
