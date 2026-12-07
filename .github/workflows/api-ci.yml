@@ -60,3 +60,5 @@ jobs:
         run: pnpm --filter @hookd/api typecheck
       - name: Build API
         run: pnpm --filter @hookd/api build
+      - name: Run upload intelligence integration tests
+        run: pnpm --filter @hookd/api test
