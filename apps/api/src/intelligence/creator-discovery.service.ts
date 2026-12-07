@@ -19,7 +19,7 @@ const NICHE_TAXONOMY = [
 
 const cosine = (a: number[], b: number[]) => {
   let dot = 0, aa = 0, bb = 0;
-  for (let i = 0; i < Math.min(a.length, b.length); i++) { dot += a[i] * b[i]; aa += a[i] ** 2; bb += b[i] ** 2; }
+  for (let i = 0; i < Math.min(a.length, b.length); i++) { const av = a[i] ?? 0; const bv = b[i] ?? 0; dot += av * bv; aa += av ** 2; bb += bv ** 2; }
   return aa && bb ? dot / (Math.sqrt(aa) * Math.sqrt(bb)) : 0;
 };
 
@@ -63,7 +63,7 @@ export class CreatorDiscoveryService {
           promptVersion: 'creator-niche-taxonomy-v1',
           primary: matches[0] ? { niche: matches[0].niche, subNiche: matches[0].subNiche, similarity: Number(matches[0].similarity.toFixed(4)) } : null,
           adjacent: matches.slice(1).map(item=>({ niche:item.niche, subNiche:item.subNiche, similarity:Number(item.similarity.toFixed(4)) })),
-          confidence: matches[0]?.similarity >= 0.78 ? 'high' : matches[0]?.similarity >= 0.62 ? 'medium' : 'low',
+          confidence: (matches[0]?.similarity ?? 0) >= 0.78 ? 'high' : (matches[0]?.similarity ?? 0) >= 0.62 ? 'medium' : 'low',
         };
       } catch {
         // The deterministic fallback is explicit and never presented as a semantic result.
