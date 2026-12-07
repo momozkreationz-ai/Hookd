@@ -61,7 +61,7 @@ export class StorageService {
   async listMultipartParts(key: string, uploadId: string): Promise<Array<{ partNumber: number; etag: string; size: number }>> {
     const config = this.configuration();
     const parts: Array<{ partNumber: number; etag: string; size: number }> = [];
-    let marker: number | undefined;
+    let marker: string | undefined;
     do {
       const result = await this.getClient().send(new ListPartsCommand({
         Bucket: config.bucket, Key: key, UploadId: uploadId, PartNumberMarker: marker,
