@@ -270,7 +270,7 @@ export class UploadIntelligenceService {
         publishedVideoId: video.id,
         publishedVideoUrl: `https://www.youtube.com/watch?v=${video.id}`,
         publishedAt: video.snippet.publishedAt ? new Date(video.snippet.publishedAt) : null,
-        outcomeSnapshots: [...previous, snapshot] as Prisma.InputJsonValue,
+        outcomeSnapshots: [...previous.slice(-364), snapshot] as Prisma.InputJsonValue,
         outcomeCapturedAt: capturedAt,
       },
       select: { id: true, publishedVideoId: true, publishedVideoUrl: true, publishedAt: true, outcomeSnapshots: true, outcomeCapturedAt: true },
