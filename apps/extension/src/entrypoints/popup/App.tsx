@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 type Workspace = { id: string; name: string; role: string };
 type Session = { accessToken: string; user: { email: string; displayName?: string | null }; workspaces: Workspace[] };
 type Finding = { id: string; category: string; title: string; explanation: string; recommendation?: string | null; confidence: string; priority: number; evidence?: Record<string, unknown> | null };
-type Analysis = { id: string; status: string; title: string; fileName: string; aiAnalysisStatus?: string | null; aiModel?: string | null; transcriptText?: string | null; findings?: Finding[]; visualFrames?: Array<{ timestampSeconds: number; imageUrl: string }> };
+type Analysis = { id: string; status: string; title: string; fileName: string; aiAnalysisStatus?: string | null; aiModel?: string | null; transcriptText?: string | null; findings?: Finding[]; visualFrames?: Array<{ timestampSeconds: number; imageUrl: string }>; publishedVideoId?: string | null; publishedVideoUrl?: string | null; outcomeSnapshots?: Array<{ capturedAt: string; views: number; likes: number | null; comments: number | null }> };
 const MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'];
 const API_BASE = __HOOKD_API_BASE__.replace(/\/$/, '');
@@ -29,7 +29,7 @@ export default function App() {
   const [tags, setTags] = useState('');
   const [consent, setConsent] = useState(false);
   const [aiConsent, setAiConsent] = useState(false);
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);\n  const [history, setHistory] = useState<Analysis[]>([]);\n  const [draftId, setDraftId] = useState('');\n  const [publishedVideoId, setPublishedVideoId] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Sign in to Hookd, select a workspace and choose a video for private analysis.');
   const valid = !!file && TYPES.includes(file.type) && file.size > 0 && file.size <= MAX_BYTES;
@@ -102,20 +102,64 @@ export default function App() {
           fileName: file.name, mimeType: file.type, fileSizeBytes: file.size, consentToAnalysis: true, consentToAiAnalysis: aiConsent,
         }),
       });
-      setMessage('Requesting a short-lived private upload URL…');
+      setDraftId(draft.id);\n      setMessage('Requesting a short-lived private upload URL…');
       const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
         `/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/upload-url`, session.accessToken, { method: 'POST' });
       setMessage('Uploading video directly to private storage. Keep this popup open until upload finishes…');
       const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
-      if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). The analysis draft was retained; retry from a new analysis.`);
+      if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). Your draft is saved; use Retry upload to resume without creating another analysis.`);
       setMessage('Verifying the uploaded object and queuing analysis…');
       const queued = await request<Analysis>(`/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/complete-upload`, session.accessToken, { method: 'POST' });
-      setAnalysis({ ...queued, id: draft.id, title: title.trim() || file.name, fileName: file.name });
+      setAnalysis({ ...queued, id: draft.id, title: title.trim() || file.name, fileName: file.name });\n      setDraftId('');
       setMessage('Upload verified. Hookd is processing the video; this panel will refresh automatically.');
       await refreshAnalysis(draft.id);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Upload or analysis setup failed.');
     } finally { setBusy(false); }
+  }
+
+
+  async function retryUpload() {
+    if (!session || !file || !draftId || busy) return;
+    setBusy(true);
+    try {
+      setMessage('Renewing the short-lived upload authorization for your saved draft…');
+      const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
+        `/upload-intelligence/workspaces/${workspaceId}/analyses/${draftId}/upload-url`, session.accessToken, { method: 'POST' });
+      setMessage('Retrying transfer to private storage…');
+      const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
+      if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). You can retry again.`);
+      const queued = await request<Analysis>(`/upload-intelligence/workspaces/${workspaceId}/analyses/${draftId}/complete-upload`, session.accessToken, { method: 'POST' });
+      setAnalysis({ ...queued, id: draftId, title: title.trim() || file.name, fileName: file.name });
+      setDraftId('');
+      setMessage('Upload verified. Hookd is processing your saved analysis.');
+      await refreshAnalysis(draftId);
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Upload retry failed.'); }
+    finally { setBusy(false); }
+  }
+
+  async function sendFindingFeedback(findingId: string, action: 'ACCEPTED' | 'REJECTED') {
+    if (!session || !analysis) return;
+    try {
+      await request(`/upload-intelligence/workspaces/${workspaceId}/analyses/${analysis.id}/findings/${findingId}/feedback`, session.accessToken, {
+        method: 'POST', body: JSON.stringify({ action }),
+      });
+      setMessage(action === 'ACCEPTED' ? 'Recommendation marked as useful.' : 'Recommendation marked as not useful.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not save feedback.'); }
+  }
+
+  async function captureOutcome() {
+    if (!session || !analysis || !publishedVideoId.trim()) return;
+    setBusy(true);
+    try {
+      await request(`/upload-intelligence/workspaces/${workspaceId}/analyses/${analysis.id}/outcome`, session.accessToken, {
+        method: 'POST', body: JSON.stringify({ publishedVideoId: publishedVideoId.trim() }),
+      });
+      await refreshAnalysis(analysis.id);
+      setPublishedVideoId('');
+      setMessage('Latest public YouTube performance snapshot saved.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not capture published outcome.'); }
+    finally { setBusy(false); }
   }
 
   async function cancelAnalysis() {
@@ -167,7 +211,7 @@ export default function App() {
             <input type="checkbox" checked={aiConsent} onChange={e => setAiConsent(e.target.checked)} /> I separately opt in to AI interpretation of the transcript and sampled frames. Optional; provider processing may incur costs.
           </label>
           <button disabled={!valid || !consent || busy || !selectedWorkspace} onClick={() => void startAnalysis()} style={{ ...buttonStyle, opacity: valid && consent && !busy ? 1 : 0.45 }}>{busy ? 'Working…' : 'Upload and analyze video'}</button>
-          {!valid && <p style={{ color: '#ffbd76', fontSize: 11 }}>Use MP4, MOV, WebM or MKV up to 2 GB.</p>}
+          {!valid && <p style={{ color: '#ffbd76', fontSize: 11 }}>Use MP4, MOV, WebM or MKV up to 2 GB.</p>}\n          {draftId && <button onClick={() => void retryUpload()} disabled={busy || !file} style={{ ...buttonStyle, background: '#31577f' }}>Retry saved upload</button>}
         </>}
         {analysis && <section style={{ marginTop: 14, borderTop: '1px solid #34445f', paddingTop: 12 }}>
           <strong style={{ fontSize: 13 }}>{analysis.title || 'Video analysis'}</strong>
@@ -178,9 +222,9 @@ export default function App() {
             <strong style={{ fontSize: 12 }}>{f.title}</strong>
             <p style={{ color: '#c6d3e8', fontSize: 11, lineHeight: 1.45 }}>{f.explanation}</p>
             {f.recommendation && <p style={{ color: '#a8d4ff', fontSize: 11, lineHeight: 1.45 }}>Recommendation: {f.recommendation}</p>}
-            {f.evidence && <details style={{ fontSize: 10, color: '#91a4bf' }}><summary>Evidence</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(f.evidence, null, 2)}</pre></details>}
+            <div style={{ display: 'flex', gap: 7, marginTop: 7 }}><button onClick={() => void sendFindingFeedback(f.id, 'ACCEPTED')} style={{ flex: 1, padding: 6, background: '#173b36', color: '#9ce5ca', border: 0, borderRadius: 5, fontSize: 10 }}>Useful</button><button onClick={() => void sendFindingFeedback(f.id, 'REJECTED')} style={{ flex: 1, padding: 6, background: '#422b35', color: '#ffc2cb', border: 0, borderRadius: 5, fontSize: 10 }}>Not useful</button></div>\n            {f.evidence && <details style={{ fontSize: 10, color: '#91a4bf' }}><summary>Evidence</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(f.evidence, null, 2)}</pre></details>}
           </article>)}
-          {analysis.transcriptText && <details style={{ marginTop: 10, fontSize: 11 }}><summary>Transcript</summary><p style={{ whiteSpace: 'pre-wrap', color: '#c6d3e8' }}>{analysis.transcriptText}</p></details>}
+          {analysis.status === 'COMPLETED' && <div style={{ marginTop: 12, padding: 10, background: '#111d30', borderRadius: 8 }}>\n            <strong style={{ fontSize: 12 }}>Published video performance</strong>\n            <p style={{ color: '#91a4bf', fontSize: 10 }}>Connect this analysis to a video on a YouTube channel linked to this workspace. Hookd captures public view, like and comment counts.</p>\n            <input value={publishedVideoId} onChange={e => setPublishedVideoId(e.target.value)} placeholder="YouTube video ID (11 characters)" maxLength={11} style={inputStyle} />\n            <button disabled={busy || publishedVideoId.trim().length !== 11} onClick={() => void captureOutcome()} style={buttonStyle}>Capture performance snapshot</button>\n            {analysis.publishedVideoUrl && <p style={{ fontSize: 10, color: '#8dbdff' }}>Linked: {analysis.publishedVideoUrl}</p>}\n            {analysis.outcomeSnapshots?.map((snapshot, index) => <p key={index} style={{ fontSize: 10, color: '#c6d3e8' }}>{new Date(snapshot.capturedAt).toLocaleString()} · {snapshot.views.toLocaleString()} views · {snapshot.likes ?? '—'} likes · {snapshot.comments ?? '—'} comments</p>)}\n          </div>}\n          {analysis.transcriptText && <details style={{ marginTop: 10, fontSize: 11 }}><summary>Transcript</summary><p style={{ whiteSpace: 'pre-wrap', color: '#c6d3e8' }}>{analysis.transcriptText}</p></details>}
           {!!analysis.visualFrames?.length && <div style={{ marginTop: 10 }}><strong style={{ fontSize: 11 }}>Sampled frames</strong><div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>{analysis.visualFrames.map(frame => <figure key={frame.timestampSeconds} style={{ margin: 0 }}><img src={frame.imageUrl} alt={`Frame at ${frame.timestampSeconds}s`} style={{ width: '100%', borderRadius: 5 }} /><figcaption style={{ fontSize: 10, color: '#a8b6cc' }}>{frame.timestampSeconds}s</figcaption></figure>)}</div></div>}
         </section>}
       </>}
