@@ -1,65 +1,191 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
+type Workspace = { id: string; name: string; role: string };
+type Session = { accessToken: string; user: { email: string; displayName?: string | null }; workspaces: Workspace[] };
+type Finding = { id: string; category: string; title: string; explanation: string; recommendation?: string | null; confidence: string; priority: number; evidence?: Record<string, unknown> | null };
+type Analysis = { id: string; status: string; title: string; fileName: string; aiAnalysisStatus?: string | null; aiModel?: string | null; transcriptText?: string | null; findings?: Finding[]; visualFrames?: Array<{ timestampSeconds: number; imageUrl: string }> };
 const MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'];
+const API_BASE = __HOOKD_API_BASE__.replace(/\/$/, '');
+
+async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}`, ...init.headers },
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.message || `Hookd API request failed (${response.status})`);
+  return payload as T;
+}
 
 export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [workspaceId, setWorkspaceId] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [tags, setTags] = useState('');
   const [consent, setConsent] = useState(false);
   const [aiConsent, setAiConsent] = useState(false);
-  const [message, setMessage] = useState('Choose a video to prepare a private analysis draft.');
-  const valid = !!file && TYPES.includes(file.type) && file.size <= MAX_BYTES;
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('Sign in to Hookd, select a workspace and choose a video for private analysis.');
+  const valid = !!file && TYPES.includes(file.type) && file.size > 0 && file.size <= MAX_BYTES;
+  const selectedWorkspace = useMemo(() => session?.workspaces.find(w => w.id === workspaceId), [session, workspaceId]);
 
-  function chooseVideo(event: React.ChangeEvent<HTMLInputElement>) {
-    const selected = event.target.files?.[0] ?? null;
-    setFile(selected);
-    setConsent(false);
-    setAiConsent(false);
-    setMessage(selected ? 'Review the file details and explicitly authorize analysis.' : 'No video selected.');
-  }
-
-  async function saveDraft() {
-    if (!file || !valid || !consent) return;
-    await chrome.storage.local.set({
-      hookdUploadDraft: {
-        fileName: file.name,
-        mimeType: file.type,
-        fileSizeBytes: file.size,
-        consentAt: new Date().toISOString(),
-        consentToAiAnalysis: aiConsent,
-        state: 'LOCAL_DRAFT_ONLY',
-      },
+  useEffect(() => {
+    void chrome.storage.session.get(['hookdSession', 'hookdWorkspaceId']).then(saved => {
+      const restored = saved.hookdSession as Session | undefined;
+      if (restored?.accessToken) {
+        setSession(restored);
+        const id = String(saved.hookdWorkspaceId || restored.workspaces[0]?.id || '');
+        setWorkspaceId(id);
+        setMessage('Session restored for this browser session.');
+      }
     });
-    setMessage('Draft details saved locally. The video has not been uploaded or analyzed yet.');
+  }, []);
+
+  const refreshAnalysis = useCallback(async (id: string, token = session?.accessToken, workspace = workspaceId) => {
+    if (!token || !workspace) return;
+    const result = await request<Analysis>(`/upload-intelligence/workspaces/${workspace}/analyses/${id}`, token);
+    setAnalysis(result);
+    return result;
+  }, [session?.accessToken, workspaceId]);
+
+  useEffect(() => {
+    if (!analysis || !session?.accessToken || ['COMPLETED', 'FAILED', 'CANCELLED'].includes(analysis.status)) return;
+    const timer = window.setInterval(() => {
+      void refreshAnalysis(analysis.id).catch(error => setMessage(error instanceof Error ? error.message : 'Could not refresh analysis.'));
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [analysis?.id, analysis?.status, refreshAnalysis, session?.accessToken]);
+
+  async function signIn(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const payload = await result.json().catch(() => ({}));
+      if (!result.ok) throw new Error(payload.message || 'Sign in failed.');
+      const next: Session = { accessToken: payload.accessToken, user: payload.user, workspaces: payload.workspaces || [] };
+      if (!next.workspaces.length) throw new Error('Your account has no active workspace.');
+      setSession(next);
+      setWorkspaceId(next.workspaces[0].id);
+      await chrome.storage.session.set({ hookdSession: next, hookdWorkspaceId: next.workspaces[0].id });
+      setPassword('');
+      setMessage(`Signed in as ${next.user.email}. Choose the workspace for this analysis.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Sign in failed.');
+    } finally { setBusy(false); }
   }
 
+  async function signOut() {
+    await chrome.storage.session.clear();
+    setSession(null); setWorkspaceId(''); setAnalysis(null); setFile(null);
+    setConsent(false); setAiConsent(false);
+    setMessage('Signed out. Your extension session token was cleared.');
+  }
+
+  async function startAnalysis() {
+    if (!session || !selectedWorkspace || !file || !valid || !consent || busy) return;
+    setBusy(true); setAnalysis(null);
+    try {
+      setMessage('Creating a consented analysis record…');
+      const draft = await request<{ id: string }>('/upload-intelligence/workspaces/' + workspaceId + '/analyses', session.accessToken, {
+        method: 'POST', body: JSON.stringify({
+          title: (title.trim() || file.name).slice(0, 200), description: description.trim(), tags: tags.split(',').map(t => t.trim()).filter(Boolean).slice(0, 30),
+          fileName: file.name, mimeType: file.type, fileSizeBytes: file.size, consentToAnalysis: true, consentToAiAnalysis: aiConsent,
+        }),
+      });
+      setMessage('Requesting a short-lived private upload URL…');
+      const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
+        `/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/upload-url`, session.accessToken, { method: 'POST' });
+      setMessage('Uploading video directly to private storage. Keep this popup open until upload finishes…');
+      const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
+      if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). The analysis draft was retained; retry from a new analysis.`);
+      setMessage('Verifying the uploaded object and queuing analysis…');
+      const queued = await request<Analysis>(`/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/complete-upload`, session.accessToken, { method: 'POST' });
+      setAnalysis({ ...queued, id: draft.id, title: title.trim() || file.name, fileName: file.name });
+      setMessage('Upload verified. Hookd is processing the video; this panel will refresh automatically.');
+      await refreshAnalysis(draft.id);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Upload or analysis setup failed.');
+    } finally { setBusy(false); }
+  }
+
+  async function cancelAnalysis() {
+    if (!analysis || !session) return;
+    setBusy(true);
+    try {
+      await request(`/upload-intelligence/workspaces/${workspaceId}/analyses/${analysis.id}/cancel`, session.accessToken, { method: 'POST' });
+      await refreshAnalysis(analysis.id);
+      setMessage('Cancellation requested.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Cancellation failed.'); }
+    finally { setBusy(false); }
+  }
+
+  const buttonStyle = { width: '100%', marginTop: 12, padding: 11, border: 0, borderRadius: 8, background: '#2878e8', color: 'white', fontWeight: 700, cursor: 'pointer' as const };
+  const inputStyle = { boxSizing: 'border-box' as const, width: '100%', padding: 9, marginTop: 6, borderRadius: 6, border: '1px solid #34445f', background: '#111d30', color: '#e8efff' };
   return (
-    <main style={{ width: 340, padding: 18, color: '#e8efff', background: '#0b1220', fontFamily: 'Arial, sans-serif' }}>
+    <main style={{ width: 370, maxHeight: 620, overflowY: 'auto', padding: 16, boxSizing: 'border-box', color: '#e8efff', background: '#0b1220', fontFamily: 'Arial, sans-serif' }}>
       <p style={{ color: '#64a8ff', fontWeight: 700, letterSpacing: 2, margin: 0 }}>HOOKD</p>
-      <h1 style={{ fontSize: 22, margin: '8px 0' }}>Upload Intelligence</h1>
-      <p style={{ color: '#a8b6cc', fontSize: 13, lineHeight: 1.5 }}>Prepare a creator-authorized review before publishing.</p>
-      <label style={{ display: 'block', padding: 14, border: '1px solid #34445f', borderRadius: 10, cursor: 'pointer' }}>
-        <strong>Select video</strong>
-        <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" onChange={chooseVideo} style={{ display: 'block', marginTop: 10, width: '100%' }} />
-      </label>
-      {file && <section style={{ marginTop: 12, fontSize: 12, color: '#c6d3e8' }}>
-        <p><strong>{file.name}</strong></p>
-        <p>{file.type || 'Unknown format'} · {(file.size / 1024 / 1024).toFixed(1)} MB</p>
-      </section>}
-      {file && <label style={{ display: 'flex', gap: 8, marginTop: 14, fontSize: 12, lineHeight: 1.45 }}>
-        <input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
-        I authorize Hookd to analyze this selected video and its supplied metadata.
-      </label>}
-      {file && <label style={{ display: 'flex', gap: 8, marginTop: 10, fontSize: 12, lineHeight: 1.45 }}>
-        <input type="checkbox" checked={aiConsent} onChange={event => setAiConsent(event.target.checked)} />
-        I also opt in to AI-powered interpretation of this video’s transcript and sampled frames. This is optional and may incur AI processing costs for Hookd.
-      </label>}
-      <button disabled={!valid || !consent} onClick={saveDraft} style={{ width: '100%', marginTop: 16, padding: 11, border: 0, borderRadius: 8, background: valid && consent ? '#2878e8' : '#34445f', color: 'white', fontWeight: 700, cursor: valid && consent ? 'pointer' : 'not-allowed' }}>
-        Prepare analysis draft
-      </button>
-      {!valid && file && <p style={{ color: '#ffbd76', fontSize: 12 }}>Use MP4, MOV, WebM or MKV up to 2 GB.</p>}
-      <p role="status" style={{ color: '#a8b6cc', fontSize: 12, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
-      <p style={{ color: '#7f91aa', fontSize: 11, lineHeight: 1.4 }}>Privacy: draft metadata stays local in this scaffold. AI analysis requires a separate opt-in; the video is not uploaded here, and nothing is read from YouTube Studio or published.</p>
+      <h1 style={{ fontSize: 21, margin: '7px 0' }}>Upload Intelligence</h1>
+      <p style={{ color: '#a8b6cc', fontSize: 12, lineHeight: 1.5 }}>Creator-authorized video analysis. Nothing is published or changed in YouTube Studio.</p>
+      {!session ? <form onSubmit={signIn}>
+        <label style={{ display: 'block', marginTop: 12, fontSize: 12 }}>Hookd email<input required type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} style={inputStyle} /></label>
+        <label style={{ display: 'block', marginTop: 10, fontSize: 12 }}>Password<input required type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} style={inputStyle} /></label>
+        <button disabled={busy} style={buttonStyle}>{busy ? 'Signing in…' : 'Sign in to Hookd'}</button>
+        <p style={{ color: '#7f91aa', fontSize: 11 }}>API: {API_BASE}. Configure HOOKD_API_ORIGIN when building the extension. Access token is held in browser session storage and cleared on sign-out or browser-session end.</p>
+      </form> : <>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+          <span style={{ fontSize: 11, color: '#a8b6cc' }}>{session.user.email}</span>
+          <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
+        </div>
+        <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Workspace
+          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setAnalysis(null); }} style={inputStyle}>
+            {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
+          </select>
+        </label>
+        <label style={{ display: 'block', marginTop: 12, padding: 12, border: '1px solid #34445f', borderRadius: 9, fontSize: 12 }}>
+          <strong>Select video</strong>
+          <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); setAiConsent(false); setAnalysis(null); }} style={{ display: 'block', marginTop: 9, width: '100%' }} />
+        </label>
+        {file && <>
+          <p style={{ fontSize: 11, color: '#c6d3e8' }}>{file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB · {file.type || 'unknown type'}</p>
+          <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Video title<input value={title} onChange={e => setTitle(e.target.value)} placeholder={file.name} maxLength={200} style={inputStyle} /></label>
+          <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Description<textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={5000} rows={3} style={inputStyle} /></label>
+          <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Tags (comma separated)<input value={tags} onChange={e => setTags(e.target.value)} placeholder="tutorial, creator tips" style={inputStyle} /></label>
+          <label style={{ display: 'flex', gap: 8, marginTop: 12, fontSize: 11, lineHeight: 1.45 }}>
+            <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I authorize Hookd to upload this selected video to private storage and perform technical/media inspection.
+          </label>
+          <label style={{ display: 'flex', gap: 8, marginTop: 9, fontSize: 11, lineHeight: 1.45 }}>
+            <input type="checkbox" checked={aiConsent} onChange={e => setAiConsent(e.target.checked)} /> I separately opt in to AI interpretation of the transcript and sampled frames. Optional; provider processing may incur costs.
+          </label>
+          <button disabled={!valid || !consent || busy || !selectedWorkspace} onClick={() => void startAnalysis()} style={{ ...buttonStyle, opacity: valid && consent && !busy ? 1 : 0.45 }}>{busy ? 'Working…' : 'Upload and analyze video'}</button>
+          {!valid && <p style={{ color: '#ffbd76', fontSize: 11 }}>Use MP4, MOV, WebM or MKV up to 2 GB.</p>}
+        </>}
+        {analysis && <section style={{ marginTop: 14, borderTop: '1px solid #34445f', paddingTop: 12 }}>
+          <strong style={{ fontSize: 13 }}>{analysis.title || 'Video analysis'}</strong>
+          <p style={{ color: '#8dbdff', fontSize: 12 }}>Status: {analysis.status} · AI: {analysis.aiAnalysisStatus || 'NOT_REQUESTED'}</p>
+          {!['COMPLETED', 'FAILED', 'CANCELLED'].includes(analysis.status) && <button onClick={() => void cancelAnalysis()} disabled={busy} style={{ ...buttonStyle, background: '#34445f' }}>Cancel analysis</button>}
+          {analysis.findings?.map(f => <article key={f.id} style={{ marginTop: 10, padding: 10, borderRadius: 8, background: '#111d30' }}>
+            <p style={{ margin: 0, color: '#8dbdff', fontSize: 10 }}>{f.category} · {f.confidence} confidence</p>
+            <strong style={{ fontSize: 12 }}>{f.title}</strong>
+            <p style={{ color: '#c6d3e8', fontSize: 11, lineHeight: 1.45 }}>{f.explanation}</p>
+            {f.recommendation && <p style={{ color: '#a8d4ff', fontSize: 11, lineHeight: 1.45 }}>Recommendation: {f.recommendation}</p>}
+            {f.evidence && <details style={{ fontSize: 10, color: '#91a4bf' }}><summary>Evidence</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(f.evidence, null, 2)}</pre></details>}
+          </article>)}
+          {analysis.transcriptText && <details style={{ marginTop: 10, fontSize: 11 }}><summary>Transcript</summary><p style={{ whiteSpace: 'pre-wrap', color: '#c6d3e8' }}>{analysis.transcriptText}</p></details>}
+          {!!analysis.visualFrames?.length && <div style={{ marginTop: 10 }}><strong style={{ fontSize: 11 }}>Sampled frames</strong><div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>{analysis.visualFrames.map(frame => <figure key={frame.timestampSeconds} style={{ margin: 0 }}><img src={frame.imageUrl} alt={`Frame at ${frame.timestampSeconds}s`} style={{ width: '100%', borderRadius: 5 }} /><figcaption style={{ fontSize: 10, color: '#a8b6cc' }}>{frame.timestampSeconds}s</figcaption></figure>)}</div></div>}
+        </section>}
+      </>}
+      <p role="status" style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
+      <p style={{ color: '#71839c', fontSize: 10, lineHeight: 1.4 }}>AI analysis runs only when separately enabled by the platform and explicitly authorized here. Uploads go directly to private object storage using a short-lived signed URL. The extension does not read Studio page contents or publish on your behalf.</p>
     </main>
   );
 }
