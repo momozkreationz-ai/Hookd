@@ -6,6 +6,7 @@ const TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska']
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
+  const [aiConsent, setAiConsent] = useState(false);
   const [message, setMessage] = useState('Choose a video to prepare a private analysis draft.');
   const valid = !!file && TYPES.includes(file.type) && file.size <= MAX_BYTES;
 
@@ -13,6 +14,7 @@ export default function App() {
     const selected = event.target.files?.[0] ?? null;
     setFile(selected);
     setConsent(false);
+    setAiConsent(false);
     setMessage(selected ? 'Review the file details and explicitly authorize analysis.' : 'No video selected.');
   }
 
@@ -24,6 +26,7 @@ export default function App() {
         mimeType: file.type,
         fileSizeBytes: file.size,
         consentAt: new Date().toISOString(),
+        consentToAiAnalysis: aiConsent,
         state: 'LOCAL_DRAFT_ONLY',
       },
     });
@@ -47,12 +50,16 @@ export default function App() {
         <input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
         I authorize Hookd to analyze this selected video and its supplied metadata.
       </label>}
+      {file && <label style={{ display: 'flex', gap: 8, marginTop: 10, fontSize: 12, lineHeight: 1.45 }}>
+        <input type="checkbox" checked={aiConsent} onChange={event => setAiConsent(event.target.checked)} />
+        I also opt in to AI-powered interpretation of this video’s transcript and sampled frames. This is optional and may incur AI processing costs for Hookd.
+      </label>}
       <button disabled={!valid || !consent} onClick={saveDraft} style={{ width: '100%', marginTop: 16, padding: 11, border: 0, borderRadius: 8, background: valid && consent ? '#2878e8' : '#34445f', color: 'white', fontWeight: 700, cursor: valid && consent ? 'pointer' : 'not-allowed' }}>
         Prepare analysis draft
       </button>
       {!valid && file && <p style={{ color: '#ffbd76', fontSize: 12 }}>Use MP4, MOV, WebM or MKV up to 2 GB.</p>}
       <p role="status" style={{ color: '#a8b6cc', fontSize: 12, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
-      <p style={{ color: '#7f91aa', fontSize: 11, lineHeight: 1.4 }}>Privacy: this scaffold stores draft metadata locally only. It does not upload your video, read YouTube Studio data, or publish anything.</p>
+      <p style={{ color: '#7f91aa', fontSize: 11, lineHeight: 1.4 }}>Privacy: draft metadata stays local in this scaffold. AI analysis requires a separate opt-in; the video is not uploaded here, and nothing is read from YouTube Studio or published.</p>
     </main>
   );
 }
