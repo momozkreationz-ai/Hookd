@@ -26,9 +26,9 @@ async function transferMultipart(file: File, analysisId: string, workspaceId: st
   let completed = 0;
   for (let offset = 1; offset <= session.totalParts; offset += 8) {
     const partNumbers = Array.from({ length: Math.min(8, session.totalParts - offset + 1) }, (_, index) => offset + index);
-    const plan = await request<{ uploadedParts: Array<{ partNumber: number }>; parts: Array<{ partNumber: number; uploadUrl: string }> }>(
+    const plan = await request<{ completed?: boolean; uploadedParts: Array<{ partNumber: number }>; parts: Array<{ partNumber: number; uploadUrl: string }> }>(
       `${base}/multipart/parts`, token, { method: 'POST', body: JSON.stringify({ partNumbers }) });
-    completed += plan.uploadedParts.length;
+    if (plan.completed) return;\n    completed += plan.uploadedParts.length;
     let cursor = 0;
     const workers = Array.from({ length: Math.min(3, plan.parts.length) }, async () => {
       while (cursor < plan.parts.length) {
