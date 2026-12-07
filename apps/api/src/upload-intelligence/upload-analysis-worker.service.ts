@@ -136,7 +136,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
         return name ? { timestampSeconds: frame.timestampSeconds, bytes: await readFile(join(directory, name)) } : null;
       }));
       const aiResult = await this.aiAnalyzer.analyze({
-        title: row.title, description: row.description, tags: row.tags, durationSeconds: seconds,
+        consented: row.aiConsentAt !== null, title: row.title, description: row.description, tags: row.tags, durationSeconds: seconds,
         transcript: transcription.text, frames: aiFrames.filter((frame): frame is NonNullable<typeof frame> => frame !== null),
       });
       const findings: Prisma.UploadAnalysisFindingCreateManyInput[] = [{
