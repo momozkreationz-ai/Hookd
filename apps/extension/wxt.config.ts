@@ -7,11 +7,11 @@ const apiOrigin = apiUrl.origin;
 
 export default defineConfig({
   srcDir: 'src',
-  vite: {
+  vite: () => ({
     define: {
       __HOOKD_API_BASE__: JSON.stringify(`${apiOrigin}/api/v1`),
     },
-  },
+  }),
   manifest: {
     name: 'Hookd Upload Intelligence',
     description: 'Creator-controlled video analysis before publishing.',
