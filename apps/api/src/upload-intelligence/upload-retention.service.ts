@@ -1,0 +1,145 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+
+const CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
+const BATCH_SIZE = 100;
+const INCOMPLETE_UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+interface StoredFrame { storageKey?: unknown; }
+
+@Injectable()
+export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(UploadRetentionService.name);
+  private timer?: NodeJS.Timeout;
+  private running = false;
+
+  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService) {}
+
+  onModuleInit(): void {
+    // The API process must never run maintenance; only the dedicated worker does.
+    if (process.env.UPLOAD_WORKER_ENABLED !== 'true') return;
+    void this.runCleanup();
+    this.timer = setInterval(() => void this.runCleanup(), CLEANUP_INTERVAL_MS);
+    this.timer.unref();
+  }
+
+  async runCleanup(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      const now = new Date();
+      await this.expireAbandonedUploads(new Date(now.getTime() - INCOMPLETE_UPLOAD_MAX_AGE_MS));
+      await this.expireSourceVideos(now);
+      await this.expireDerivedFrames(now);
+    } catch (error) {
+      this.logger.error(`Retention sweep failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async expireAbandonedUploads(olderThan: Date): Promise<void> {
+    const rows = await this.prisma.uploadAnalysis.findMany({
+      where: {
+        status: { in: ['DRAFT', 'READY'] },
+        uploadedAt: null,
+        createdAt: { lte: olderThan },
+      },
+      take: BATCH_SIZE,
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true },
+    });
+    for (const row of rows) {
+      if (row.assetStorageKey) {
+        try {
+          await this.storage.deletePrivateObject(row.assetStorageKey);
+        } catch (error) {
+          this.logger.warn(`Could not remove abandoned upload ${row.id}: ${error instanceof Error ? error.message : 'storage error'}`);
+          continue;
+        }
+      }
+      await this.prisma.uploadAnalysis.updateMany({
+        where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null },
+        data: { status: 'CANCELLED', failureCode: 'UPLOAD_EXPIRED', assetStorageKey: null, assetExpiresAt: null },
+      });
+      await this.prisma.auditLog.create({ data: {
+        workspaceId: row.workspaceId, actorUserId: row.createdByUserId,
+        action: 'upload_analysis.abandoned_upload_expired', resource: 'upload_analysis',
+        resourceId: row.id, metadata: { objectDeleted: Boolean(row.assetStorageKey) },
+      } });
+    }
+  }
+
+  private async expireSourceVideos(now: Date): Promise<void> {
+    const rows = await this.prisma.uploadAnalysis.findMany({
+      where: {
+        status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] },
+        assetStorageKey: { not: null },
+        assetExpiresAt: { lte: now },
+      },
+      take: BATCH_SIZE,
+      orderBy: { assetExpiresAt: 'asc' },
+      select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true },
+    });
+    for (const row of rows) {
+      if (!row.assetStorageKey) continue;
+      try {
+        await this.storage.deletePrivateObject(row.assetStorageKey);
+        await this.prisma.uploadAnalysis.updateMany({
+          where: { id: row.id, assetStorageKey: row.assetStorageKey, status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] } },
+          data: { assetStorageKey: null, assetExpiresAt: null },
+        });
+        await this.prisma.auditLog.create({ data: {
+          workspaceId: row.workspaceId, actorUserId: row.createdByUserId,
+          action: 'upload_analysis.source_video_expired', resource: 'upload_analysis',
+          resourceId: row.id, metadata: { deleted: true },
+        } });
+      } catch (error) {
+        this.logger.warn(`Could not expire source video for ${row.id}: ${error instanceof Error ? error.message : 'storage error'}`);
+      }
+    }
+  }
+
+  private async expireDerivedFrames(now: Date): Promise<void> {
+    const rows = await this.prisma.uploadAnalysis.findMany({
+      where: { derivedAssetsExpiresAt: { lte: now }, visualFrames: { not: Prisma.DbNull } },
+      take: BATCH_SIZE,
+      orderBy: { derivedAssetsExpiresAt: 'asc' },
+      select: { id: true, workspaceId: true, createdByUserId: true, visualFrames: true },
+    });
+    for (const row of rows) {
+      const frames = Array.isArray(row.visualFrames) ? row.visualFrames as StoredFrame[] : [];
+      const keys = frames.map(frame => frame.storageKey).filter((key): key is string =>
+        typeof key === 'string' && key.startsWith(`workspaces/${row.workspaceId}/upload-analyses/${row.id}/visual-frames/`),
+      );
+      let failed = false;
+      for (const key of keys) {
+        try {
+          await this.storage.deletePrivateObject(key);
+        } catch (error) {
+          failed = true;
+          this.logger.warn(`Could not expire derived frame for ${row.id}: ${error instanceof Error ? error.message : 'storage error'}`);
+          break;
+        }
+      }
+      if (failed) continue;
+      await this.prisma.uploadAnalysis.updateMany({
+        where: { id: row.id, derivedAssetsExpiresAt: { lte: now } },
+        data: { visualFrames: Prisma.DbNull, derivedAssetsExpiresAt: null },
+      });
+      await this.prisma.auditLog.create({ data: {
+        workspaceId: row.workspaceId, actorUserId: row.createdByUserId,
+        action: 'upload_analysis.derived_frames_expired', resource: 'upload_analysis',
+        resourceId: row.id, metadata: { deletedFrameCount: keys.length },
+      } });
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    // Do not terminate an in-flight storage deletion during graceful shutdown.
+    while (this.running) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
