@@ -3,7 +3,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   async rewrites() {
     const api = process.env.HOOKD_API_ORIGIN;
-    return api ? [{ source: "/api/:path*", destination: api.replace(/\\/$/, "") + "/api/v1/:path*" }] : [];
+    const origin = api ? (api.endsWith("/") ? api.slice(0, -1) : api) : "";
+    return origin ? [{ source: "/api/:path*", destination: origin + "/api/v1/:path*" }] : [];
   }
 };
 export default nextConfig;
