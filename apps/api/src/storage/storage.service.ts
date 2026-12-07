@@ -93,9 +93,16 @@ export class StorageService {
       completed.push({ PartNumber: number, ETag: part.etag });
     }
     if (totalBytes !== expectedSize) throw new BadRequestException('Multipart upload size does not match the selected video');
-    await this.getClient().send(new CompleteMultipartUploadCommand({
-      Bucket: config.bucket, Key: key, UploadId: uploadId, MultipartUpload: { Parts: completed },
-    }));
+    try {
+      await this.getClient().send(new CompleteMultipartUploadCommand({
+        Bucket: config.bucket, Key: key, UploadId: uploadId, MultipartUpload: { Parts: completed },
+      }));
+    } catch (error) {
+      // A previous completion may have succeeded even if the API process lost its response.
+      const existing = await this.headObject(key).catch(() => null);
+      if (!existing || existing.contentLength !== expectedSize || existing.contentType !== mimeType.toLowerCase()) throw error;
+      return existing;
+    }
     const object = await this.headObject(key);
     if (object.contentLength !== expectedSize || object.contentType !== mimeType.toLowerCase()) {
       throw new BadRequestException('Completed multipart object failed size or content-type verification');
