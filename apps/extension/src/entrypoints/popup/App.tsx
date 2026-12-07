@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 type Workspace = { id: string; name: string; role: string };
 type Session = { accessToken: string; user: { email: string; displayName?: string | null }; workspaces: Workspace[] };
 type Finding = { id: string; category: string; title: string; explanation: string; recommendation?: string | null; confidence: string; priority: number; evidence?: Record<string, unknown> | null };
-type Analysis = { id: string; status: string; title: string; fileName: string; aiAnalysisStatus?: string | null; aiModel?: string | null; transcript?: string | null; findings?: Finding[]; visualFrames?: Array<{ timestampSeconds: number; imageUrl: string }> };
+type Analysis = { id: string; status: string; title: string; fileName: string; aiAnalysisStatus?: string | null; aiModel?: string | null; transcriptText?: string | null; findings?: Finding[]; visualFrames?: Array<{ timestampSeconds: number; imageUrl: string }> };
 const MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'];
 const API_BASE = __HOOKD_API_BASE__.replace(/\/$/, '');
@@ -180,7 +180,7 @@ export default function App() {
             {f.recommendation && <p style={{ color: '#a8d4ff', fontSize: 11, lineHeight: 1.45 }}>Recommendation: {f.recommendation}</p>}
             {f.evidence && <details style={{ fontSize: 10, color: '#91a4bf' }}><summary>Evidence</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(f.evidence, null, 2)}</pre></details>}
           </article>)}
-          {analysis.transcript && <details style={{ marginTop: 10, fontSize: 11 }}><summary>Transcript</summary><p style={{ whiteSpace: 'pre-wrap', color: '#c6d3e8' }}>{analysis.transcript}</p></details>}
+          {analysis.transcriptText && <details style={{ marginTop: 10, fontSize: 11 }}><summary>Transcript</summary><p style={{ whiteSpace: 'pre-wrap', color: '#c6d3e8' }}>{analysis.transcriptText}</p></details>}
           {!!analysis.visualFrames?.length && <div style={{ marginTop: 10 }}><strong style={{ fontSize: 11 }}>Sampled frames</strong><div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>{analysis.visualFrames.map(frame => <figure key={frame.timestampSeconds} style={{ margin: 0 }}><img src={frame.imageUrl} alt={`Frame at ${frame.timestampSeconds}s`} style={{ width: '100%', borderRadius: 5 }} /><figcaption style={{ fontSize: 10, color: '#a8b6cc' }}>{frame.timestampSeconds}s</figcaption></figure>)}</div></div>}
         </section>}
       </>}
