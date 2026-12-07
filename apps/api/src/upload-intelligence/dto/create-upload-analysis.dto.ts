@@ -27,3 +27,6 @@ export class CreateUploadAnalysisDto {
   @IsBoolean()
   consentToAnalysis!: boolean;
 }
+
+  @IsOptional() @IsBoolean()
+  consentToAiAnalysis?: boolean;
