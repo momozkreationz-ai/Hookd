@@ -52,7 +52,11 @@ export class UploadIntelligenceService {
     const extension = row.fileName.includes('.') ? row.fileName.split('.').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) : 'video';
     const key = row.assetStorageKey ?? `workspaces/${workspaceId}/upload-analyses/${analysisId}/${randomUUID()}.${extension || 'video'}`;
     const signed = await this.storage.createPutUrl({ key, mimeType: row.mimeType, fileSizeBytes: Number(row.fileSizeBytes) });
-    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { assetStorageKey: key, assetExpiresAt: new Date(Date.now() + signed.expiresIn * 1000), status: 'READY' } });
+    const authorized = await this.prisma.uploadAnalysis.updateMany({
+      where: { id: row.id, status: { in: ['DRAFT', 'READY'] }, uploadedAt: null },
+      data: { assetStorageKey: key, assetExpiresAt: new Date(Date.now() + signed.expiresIn * 1000), status: 'READY' },
+    });
+    if (authorized.count === 0) throw new BadRequestException('This analysis is no longer accepting an upload');
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.upload_authorized', resource: 'upload_analysis',
       resourceId: row.id, metadata: { expiresInSeconds: signed.expiresIn, contentType: row.mimeType, fileSizeBytes: row.fileSizeBytes.toString() },
@@ -68,7 +72,15 @@ export class UploadIntelligenceService {
     if (row.status === 'QUEUED' || row.status === 'ANALYZING') return { id: row.id, status: row.status, uploadVerified: true, processing: row.status };
     if (row.uploadedAt && row.status === 'READY') {
       await this.queue.enqueue(row.id);
-      await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'QUEUED' } });
+      const queued = await this.prisma.uploadAnalysis.updateMany({
+        where: { id: row.id, status: 'READY', uploadedAt: { not: null } },
+        data: { status: 'QUEUED' },
+      });
+      if (queued.count === 0) {
+        const current = await this.prisma.uploadAnalysis.findUnique({ where: { id: row.id }, select: { status: true } });
+        const status = current?.status ?? 'CANCELLED';
+        return { id: row.id, status, uploadVerified: true, processing: status };
+      }
       return { id: row.id, status: 'QUEUED', uploadVerified: true, processing: 'QUEUED' };
     }
     if (row.uploadedAt) throw new BadRequestException('This upload has already been processed or failed; create a new analysis to retry');
@@ -84,15 +96,16 @@ export class UploadIntelligenceService {
     });
     if (markedUploaded.count === 0) throw new BadRequestException('This upload is no longer awaiting completion');
     await this.queue.enqueue(row.id);
-    await this.prisma.uploadAnalysis.updateMany({
+    const queued = await this.prisma.uploadAnalysis.updateMany({
       where: { id: row.id, status: 'READY', uploadedAt: { not: null } },
       data: { status: 'QUEUED', submittedAt: new Date() },
     });
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.upload_completed', resource: 'upload_analysis',
-      resourceId: row.id, metadata: { verified: true, queued: true, contentLength: object.contentLength, contentType: object.contentType },
+      resourceId: row.id, metadata: { verified: true, queued: queued.count === 1, contentLength: object.contentLength, contentType: object.contentType },
     } });
-    return { id: row.id, status: 'QUEUED', uploadVerified: true, processing: 'QUEUED', message: 'Video received securely and queued for technical media inspection.' };
+    const current = queued.count === 1 ? 'QUEUED' : (await this.prisma.uploadAnalysis.findUnique({ where: { id: row.id }, select: { status: true } }))?.status ?? 'CANCELLED';
+    return { id: row.id, status: current, uploadVerified: true, processing: current, message: current === 'QUEUED' ? 'Video received securely and queued for technical media inspection.' : 'The upload was cancelled before processing could begin.' };
   }
 
   async list(userId: string, workspaceId: string) {
@@ -128,7 +141,11 @@ export class UploadIntelligenceService {
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
     if (!row) throw new NotFoundException('Upload analysis not found');
     if (!['DRAFT', 'READY', 'QUEUED'].includes(row.status)) throw new BadRequestException('This analysis can no longer be cancelled');
-    await this.prisma.uploadAnalysis.update({ where: { id: row.id }, data: { status: 'CANCELLED', assetExpiresAt: new Date() } });
+    const cancelled = await this.prisma.uploadAnalysis.updateMany({
+      where: { id: row.id, status: { in: ['DRAFT', 'READY', 'QUEUED'] }, uploadedAt: row.uploadedAt },
+      data: { status: 'CANCELLED', assetExpiresAt: new Date() },
+    });
+    if (cancelled.count === 0) throw new BadRequestException('This analysis is already processing or no longer cancellable');
     await this.prisma.auditLog.create({ data: {
       workspaceId, actorUserId: userId, action: 'upload_analysis.cancelled', resource: 'upload_analysis', resourceId: row.id,
     } });
