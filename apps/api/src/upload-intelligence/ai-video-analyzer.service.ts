@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { OpenAiMultimodalProvider } from './ai-multimodal-provider';
 
 export const AI_PROMPT_VERSION = 'upload-video-v1';
 
@@ -30,11 +31,6 @@ export interface AiVideoAnalysisResult {
   outputTokens: number | null;
   estimatedCostUsd: number | null;
   reason?: string;
-}
-
-interface ProviderResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
 const CATEGORIES = new Set<AiFinding['category']>([
