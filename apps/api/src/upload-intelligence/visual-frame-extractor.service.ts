@@ -32,7 +32,8 @@ export class VisualFrameExtractorService {
     });
     const names = (await readdir(directory)).filter(name => /^visual-frame-\d+\.jpg$/.test(name)).sort();
     const frames: VisualFrameRecord[] = [];
-    for (let index = 0; index < names.length; index += 1) {
+    try {
+      for (let index = 0; index < names.length; index += 1) {
       const fileName = names[index];
       if (!fileName) continue;
       const storageKey = `workspaces/${workspaceId}/upload-analyses/${analysisId}/visual-frames/frame-${String(index + 1).padStart(2, '0')}.jpg`;
@@ -43,7 +44,11 @@ export class VisualFrameExtractorService {
         height: Math.max(1, Math.round((Math.min(width || 512, 512) * (height || 1)) / (width || 1))),
         contentType: 'image/jpeg',
       });
+      }
+      return frames;
+    } catch (error) {
+      await Promise.allSettled(frames.map(frame => this.storage.deletePrivateObject(frame.storageKey)));
+      throw error;
     }
-    return frames;
   }
 }
