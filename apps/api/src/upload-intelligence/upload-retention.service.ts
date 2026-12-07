@@ -60,9 +60,11 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
         data: { status: 'CANCELLED', failureCode: 'UPLOAD_EXPIRED' },
       });
       if (claimed.count === 0) continue;
+      let objectDeleted = false;
       if (row.assetStorageKey) {
         try {
           await this.storage.deletePrivateObject(row.assetStorageKey);
+          objectDeleted = true;
           await this.prisma.uploadAnalysis.updateMany({
             where: { id: row.id, status: 'CANCELLED', assetStorageKey: row.assetStorageKey },
             data: { assetStorageKey: null, assetExpiresAt: null },
@@ -75,7 +77,7 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.auditLog.create({ data: {
         workspaceId: row.workspaceId, actorUserId: row.createdByUserId,
         action: 'upload_analysis.abandoned_upload_expired', resource: 'upload_analysis',
-        resourceId: row.id, metadata: { objectDeleted: Boolean(row.assetStorageKey) },
+        resourceId: row.id, metadata: { objectDeleted },
       } });
     }
   }
