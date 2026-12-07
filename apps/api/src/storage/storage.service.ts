@@ -82,7 +82,7 @@ export class StorageService {
     const expectedCount = multipartPartCount(expectedSize, partSizeBytes);
     if (parts.length !== expectedCount) throw new BadRequestException(`Multipart upload is incomplete: expected ${expectedCount} parts, received ${parts.length}`);
     const byNumber = new Map(parts.map(part => [part.partNumber, part]));
-    const completed = [];
+    const completed: Array<{ PartNumber: number; ETag: string }> = [];
     let totalBytes = 0;
     for (let number = 1; number <= expectedCount; number++) {
       const part = byNumber.get(number);
