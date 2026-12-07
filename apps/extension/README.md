@@ -37,6 +37,6 @@ The access token is stored in `chrome.storage.session`, not persistent local sto
 
 - The extension does not inspect YouTube Studio DOM/page data, call undocumented Studio endpoints, or automate publishing.
 - Video bytes are sent directly to private object storage using a short-lived signed URL; the API receives metadata and verifies the stored object's size and content type.
-- A failed transfer may leave an unsubmitted draft/object; current retention metadata is not yet an automated deletion guarantee.
+- Abandoned unsubmitted uploads are automatically cancelled and their pending objects deleted after 24 hours by the dedicated worker. Source videos and sampled frames are removed according to the configured retention windows; ensure the dedicated worker remains running.
 - Cancellation is available while the API reports a cancellable state. It cannot interrupt a worker that has already started.
 - The signed upload is a single PUT; very large files may be constrained by browser/network reliability. Multipart/resumable upload is a future reliability improvement.
