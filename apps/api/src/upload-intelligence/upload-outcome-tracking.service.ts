@@ -100,7 +100,7 @@ export class UploadOutcomeTrackingService implements OnModuleInit, OnModuleDestr
           const updated = await this.prisma.uploadAnalysis.updateMany({
             where: { id: row.id, outcomeCapturedAt: row.outcomeCapturedAt },
             data: {
-              outcomeSnapshots: [...previous, snapshot] as Prisma.InputJsonValue,
+              outcomeSnapshots: [...previous.slice(-364), snapshot] as Prisma.InputJsonValue,
               outcomeCapturedAt: capturedAt,
             },
           });
