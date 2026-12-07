@@ -191,13 +191,13 @@ export default function App() {
           <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
         </div>
         <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Workspace
-          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setAnalysis(null); }} style={inputStyle}>
+          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setAnalysis(null); setDraftId(''); }} style={inputStyle}>
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
         <label style={{ display: 'block', marginTop: 12, padding: 12, border: '1px solid #34445f', borderRadius: 9, fontSize: 12 }}>
           <strong>Select video</strong>
-          <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); setAiConsent(false); setAnalysis(null); }} style={{ display: 'block', marginTop: 9, width: '100%' }} />
+          <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); setAiConsent(false); setAnalysis(null); setDraftId(''); }} style={{ display: 'block', marginTop: 9, width: '100%' }} />
         </label>
         {file && <>
           <p style={{ fontSize: 11, color: '#c6d3e8' }}>{file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB · {file.type || 'unknown type'}</p>
