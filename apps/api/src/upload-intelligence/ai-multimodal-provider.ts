@@ -1,3 +1,5 @@
+import { Injectable } from '@nestjs/common';
+
 export interface AiMultimodalProvider {
   complete(input: {
     apiKey: string;
@@ -14,6 +16,7 @@ interface ChatCompletionResponse {
 }
 
 /** OpenAI-specific transport adapter; analysis policy and validation stay provider-independent. */
+@Injectable()
 export class OpenAiMultimodalProvider implements AiMultimodalProvider {
   async complete(input: {
     apiKey: string;
