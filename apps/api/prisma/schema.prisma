@@ -87,6 +87,7 @@ model Workspace {
   youtubeChannels YouTubeChannel[]
   youtubeSyncRuns YouTubeSyncRun[]
   uploadAnalyses UploadAnalysis[]
+  uploadFindingFeedback UploadAnalysisFindingFeedback[]
   creatorResearchRecords CreatorResearchRecord[]
   @@index([status, createdAt])
   @@map("workspaces")
