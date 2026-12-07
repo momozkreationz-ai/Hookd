@@ -5,7 +5,10 @@ import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 
-interface UploadObjectInput { key: string; mimeType: string; fileSizeBytes: number; }\nexport const MULTIPART_PART_SIZE_BYTES = 16 * 1024 * 1024;\nexport const MAX_MULTIPART_PARTS = 10_000;\nexport const multipartPartCount = (fileSizeBytes: number, partSizeBytes = MULTIPART_PART_SIZE_BYTES): number => Math.ceil(fileSizeBytes / partSizeBytes);
+interface UploadObjectInput { key: string; mimeType: string; fileSizeBytes: number; }
+export const MULTIPART_PART_SIZE_BYTES = 16 * 1024 * 1024;
+export const MAX_MULTIPART_PARTS = 10_000;
+export const multipartPartCount = (fileSizeBytes: number, partSizeBytes = MULTIPART_PART_SIZE_BYTES): number => Math.ceil(fileSizeBytes / partSizeBytes);
 
 @Injectable()
 export class StorageService {
