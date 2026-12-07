@@ -44,9 +44,6 @@ model User {
   savedWorkspaceItems SavedWorkspaceItem[]
   workspaceReports WorkspaceReport[]
   assistantMessages WorkspaceAssistantMessage[]
-  savedWorkspaceItems SavedWorkspaceItem[]
-  workspaceReports WorkspaceReport[]
-  assistantMessages WorkspaceAssistantMessage[]
 
   @@map("users")
 }
@@ -95,6 +92,9 @@ model Workspace {
   uploadAnalyses UploadAnalysis[]
   uploadFindingFeedback UploadAnalysisFindingFeedback[]
   creatorResearchRecords CreatorResearchRecord[]
+  savedWorkspaceItems SavedWorkspaceItem[]
+  workspaceReports WorkspaceReport[]
+  assistantMessages WorkspaceAssistantMessage[]
   @@index([status, createdAt])
   @@map("workspaces")
 }
