@@ -16,6 +16,7 @@ WORKDIR /app
 COPY --from=build /workspace/node_modules /app/node_modules
 COPY --from=build /workspace/apps/api/node_modules /app/node_modules
 COPY --from=build /workspace/apps/api/dist /app/dist
+COPY --from=build /workspace/apps/api/prisma /app/prisma
 COPY --from=build /workspace/apps/api/package.json /app/package.json
 EXPOSE 3000
 CMD ["node", "dist/main.js"]
