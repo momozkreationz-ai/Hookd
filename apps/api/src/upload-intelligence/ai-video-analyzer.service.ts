@@ -46,6 +46,7 @@ export class AiVideoAnalyzerService {
   private readonly logger = new Logger(AiVideoAnalyzerService.name);
 
   async analyze(input: {
+    consented: boolean;
     title: string;
     description: string | null;
     tags: string[];
@@ -60,6 +61,7 @@ export class AiVideoAnalyzerService {
       inputTokens: null, outputTokens: null, estimatedCostUsd: null, reason,
     });
 
+    if (!input.consented) return skipped('The user did not opt in to AI analysis.');
     if (process.env.UPLOAD_AI_ENABLED !== 'true') return skipped('AI analysis is disabled. Set UPLOAD_AI_ENABLED=true to enable it.');
     if (!apiKey) return skipped('OPENAI_API_KEY is not configured.');
     if (!input.transcript?.trim() && input.frames.length === 0) return skipped('No transcript or representative frames are available.');
@@ -118,11 +120,11 @@ export class AiVideoAnalyzerService {
               evidence: {
                 type: 'object', additionalProperties: false,
                 properties: {
-                  transcriptQuote: { type: 'string' },
-                  timestampsSeconds: { type: 'array', items: { type: 'number' }, maxItems: 4 },
-                  visualObservation: { type: 'string' },
+                  transcriptQuote: { type: ['string', 'null'] },
+                  timestampsSeconds: { type: ['array', 'null'], items: { type: 'number' }, maxItems: 4 },
+                  visualObservation: { type: ['string', 'null'] },
                 },
-                required: [],
+                required: ['transcriptQuote', 'timestampsSeconds', 'visualObservation'],
               },
               confidence: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
             },
