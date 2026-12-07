@@ -1,11 +1,11 @@
 import { Injectable, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { AbortMultipartUploadCommand, CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListPartsCommand, PutObjectCommand, S3Client, UploadPartCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 
-interface UploadObjectInput { key: string; mimeType: string; fileSizeBytes: number; }
+interface UploadObjectInput { key: string; mimeType: string; fileSizeBytes: number; }\nexport const MULTIPART_PART_SIZE_BYTES = 16 * 1024 * 1024;\nexport const MAX_MULTIPART_PARTS = 10_000;\nexport const multipartPartCount = (fileSizeBytes: number, partSizeBytes = MULTIPART_PART_SIZE_BYTES): number => Math.ceil(fileSizeBytes / partSizeBytes);
 
 @Injectable()
 export class StorageService {
@@ -35,6 +35,76 @@ export class StorageService {
     const url = await getSignedUrl(this.getClient(), command, { expiresIn });
     return { url, expiresIn };
   }
+
+  async createMultipartUpload(key: string, mimeType: string): Promise<string> {
+    const config = this.configuration();
+    const result = await this.getClient().send(new CreateMultipartUploadCommand({
+      Bucket: config.bucket, Key: key, ContentType: mimeType, CacheControl: 'private, no-store',
+    }));
+    if (!result.UploadId) throw new ServiceUnavailableException('Object storage did not create a multipart upload');
+    return result.UploadId;
+  }
+
+  async createMultipartPartUrl(key: string, uploadId: string, partNumber: number): Promise<{ url: string; expiresIn: number }> {
+    const config = this.configuration();
+    const ttl = Number.parseInt(process.env.UPLOAD_URL_TTL_SECONDS || '900', 10);
+    const expiresIn = Number.isFinite(ttl) ? Math.min(900, Math.max(60, ttl)) : 900;
+    const url = await getSignedUrl(this.getClient(), new UploadPartCommand({
+      Bucket: config.bucket, Key: key, UploadId: uploadId, PartNumber: partNumber,
+    }), { expiresIn });
+    return { url, expiresIn };
+  }
+
+  async listMultipartParts(key: string, uploadId: string): Promise<Array<{ partNumber: number; etag: string; size: number }>> {
+    const config = this.configuration();
+    const parts: Array<{ partNumber: number; etag: string; size: number }> = [];
+    let marker: number | undefined;
+    do {
+      const result = await this.getClient().send(new ListPartsCommand({
+        Bucket: config.bucket, Key: key, UploadId: uploadId, PartNumberMarker: marker,
+      }));
+      for (const part of result.Parts ?? []) {
+        if (part.PartNumber && part.ETag && part.Size !== undefined) {
+          parts.push({ partNumber: part.PartNumber, etag: part.ETag, size: part.Size });
+        }
+      }
+      marker = result.IsTruncated ? result.NextPartNumberMarker : undefined;
+    } while (marker !== undefined);
+    return parts;
+  }
+
+  async completeMultipartUpload(key: string, uploadId: string, expectedSize: number, mimeType: string, partSizeBytes: number): Promise<{ contentLength: number; contentType: string }> {
+    const config = this.configuration();
+    const parts = await this.listMultipartParts(key, uploadId);
+    const expectedCount = multipartPartCount(expectedSize, partSizeBytes);
+    if (parts.length !== expectedCount) throw new BadRequestException(`Multipart upload is incomplete: expected ${expectedCount} parts, received ${parts.length}`);
+    const byNumber = new Map(parts.map(part => [part.partNumber, part]));
+    const completed = [];
+    let totalBytes = 0;
+    for (let number = 1; number <= expectedCount; number++) {
+      const part = byNumber.get(number);
+      if (!part) throw new BadRequestException(`Multipart upload is missing part ${number}`);
+      const expectedPartSize = number === expectedCount ? expectedSize - partSizeBytes * (expectedCount - 1) : partSizeBytes;
+      if (part.size !== expectedPartSize) throw new BadRequestException(`Multipart part ${number} has an unexpected size`);
+      totalBytes += part.size;
+      completed.push({ PartNumber: number, ETag: part.etag });
+    }
+    if (totalBytes !== expectedSize) throw new BadRequestException('Multipart upload size does not match the selected video');
+    await this.getClient().send(new CompleteMultipartUploadCommand({
+      Bucket: config.bucket, Key: key, UploadId: uploadId, MultipartUpload: { Parts: completed },
+    }));
+    const object = await this.headObject(key);
+    if (object.contentLength !== expectedSize || object.contentType !== mimeType.toLowerCase()) {
+      throw new BadRequestException('Completed multipart object failed size or content-type verification');
+    }
+    return object;
+  }
+
+  async abortMultipartUpload(key: string, uploadId: string): Promise<void> {
+    const config = this.configuration();
+    await this.getClient().send(new AbortMultipartUploadCommand({ Bucket: config.bucket, Key: key, UploadId: uploadId }));
+  }
+
   async headObject(key: string) {
     const config = this.configuration();
     try {
