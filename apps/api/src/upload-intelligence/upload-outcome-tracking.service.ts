@@ -34,7 +34,7 @@ export class UploadOutcomeTrackingService implements OnModuleInit, OnModuleDestr
       ...(parsed.pathname.length > 1 ? { db: Number(parsed.pathname.slice(1)) } : {}),
       maxRetriesPerRequest: null,
     };
-    this.queue = new Queue(QUEUE_NAME, { connection });
+    this.queue = new Queue(QUEUE_NAME, { connection, defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 30_000 }, removeOnComplete: 10, removeOnFail: 100 } });
     this.worker = new Worker(QUEUE_NAME, async () => this.captureDueSnapshots(), { connection, concurrency: 1 });
     this.worker.on('failed', (_job, error) => this.logger.error(`Outcome snapshot job failed: ${error.message}`));
     const intervalHours = Math.min(168, Math.max(6, Number.parseInt(process.env.YOUTUBE_OUTCOME_TRACKING_INTERVAL_HOURS || '24', 10) || 24));
