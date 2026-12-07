@@ -45,6 +45,38 @@ export class IntelligenceController {
     return this.discovery.ideas(user.sub, workspaceId, brief);
   }
 
+  @Post('discovery/competitors')
+  discoverCompetitors(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Body() input: CompetitorDiscoveryDto,
+  ) {
+    return this.market.discoverCompetitors(user.sub, workspaceId, input.query, input.seedChannelIds ?? []);
+  }
+
+  @Get('benchmarks')
+  benchmarks(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('windowDays') windowDays?: string,
+  ) {
+    return this.market.benchmarks(user.sub, workspaceId, windowDays ? Number(windowDays) : 30);
+  }
+
+  @Get('market-trends')
+  marketTrends(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('windowDays') windowDays?: string,
+  ) {
+    return this.market.marketTrends(user.sub, workspaceId, windowDays ? Number(windowDays) : 30);
+  }
+
+  @Get('research')
+  research(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
+    return this.market.latestResearch(user.sub, workspaceId);
+  }
+
   @Get('trends')
   trends(
     @CurrentUser() user: AuthenticatedUser,
