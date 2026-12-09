@@ -8,21 +8,18 @@ Hookd helps creators and agencies understand creator and video performance, rese
 
 The initial platform focus is YouTube. Planned capabilities include creator and channel intelligence, niche discovery, outlier detection, trend analysis, competitor research, AI recommendations, agency workspaces, and the flagship **Upload Intelligence** workflow delivered through a Chrome extension.
 
-## Architecture
+## Repository architecture
 
-Hookd is organized as a coordinated monorepo with independently deployable services:
+This repository is a coordinated monorepo:
 
-- `apps/web` — Next.js dashboard
-- `apps/api` — NestJS central API
-- `apps/extension` — WXT Chrome extension
-- `apps/intelligence` — Python/FastAPI intelligence service
-- `apps/workers` — background processing
-- `apps/mobile` — future Flutter application
-- `packages/*` — shared TypeScript contracts, clients, UI, and configuration
-- `infrastructure/*` — Docker, deployment, database, and monitoring configuration
-- `docs/*` — architecture, security, API, and engineering documentation
+- apps/web — Next.js dashboard
+- apps/api — NestJS central API, Prisma database schema/migrations, and BullMQ worker entry point
+- apps/extension — WXT Chrome extension
+- packages/* — shared TypeScript contracts, clients, UI, and configuration as they are introduced
+- infrastructure/docker — local development and production Docker Compose definitions
+- docs/* — architecture, security, API, engineering, and deployment documentation
 
-Core infrastructure: PostgreSQL with pgvector, Redis/BullMQ, Cloudflare R2, Railway, and GitHub Actions.
+Core infrastructure: PostgreSQL with pgvector, Redis/BullMQ, S3-compatible media storage, Docker Compose, Caddy, and GitHub Actions. Railway remains documented as an optional provider-specific deployment path; the initial staging target is a self-hosted free-tier VM.
 
 ## Engineering principles
 
@@ -34,9 +31,10 @@ Core infrastructure: PostgreSQL with pgvector, Redis/BullMQ, Cloudflare R2, Rail
 6. Meter expensive AI and media-processing operations.
 7. Test meaningful changes automatically in CI.
 8. Never represent planned functionality as implemented.
+9. Keep production secrets out of source control.
 
 ## Project status
 
-The repository has been created. The implementation foundation is being established. Product and architecture documents describe the intended design; they do not imply that the corresponding services are already implemented.
+The repository contains the active web, API, extension, database and upload-worker foundations. Production deployment is being prepared as a provider-neutral Docker Compose stack so staging can run without a Railway paid plan.
 
-See [the engineering implementation plan](docs/engineering/IMPLEMENTATION-PLAN.md) as it is added.
+See the [self-hosted free-tier deployment runbook](docs/deployment/SELF-HOSTED-FREE-TIER.md) for the current deployment target and the [engineering implementation plan](docs/engineering/IMPLEMENTATION-PLAN.md) for the wider roadmap.
