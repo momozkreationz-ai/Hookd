@@ -1,0 +1,44 @@
+name: Deployment CI
+on:
+  pull_request:
+    paths:
+      - "apps/api/**"
+      - "apps/web/**"
+      - "infrastructure/docker/**"
+      - "scripts/deploy/**"
+      - ".env.production.example"
+      - ".dockerignore"
+      - ".github/workflows/deployment-ci.yml"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+  push:
+    branches: [develop, main]
+    paths:
+      - "apps/api/**"
+      - "apps/web/**"
+      - "infrastructure/docker/**"
+      - "scripts/deploy/**"
+      - ".env.production.example"
+      - ".dockerignore"
+      - ".github/workflows/deployment-ci.yml"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+permissions:
+  contents: read
+jobs:
+  production-container-build:
+    name: Validate and build production services
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Create CI-only environment file
+        run: cp .env.production.example .env.production
+      - name: Validate deployment scripts
+        run: bash -n scripts/deploy/*.sh
+      - name: Validate production Compose configuration
+        run: docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml config --quiet
+      - name: Build API, worker and web production images
+        run: docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml build api worker web
