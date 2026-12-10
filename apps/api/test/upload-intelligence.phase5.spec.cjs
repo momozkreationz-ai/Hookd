@@ -76,7 +76,8 @@ test('multipart completion verifies the object, clears upload state and queues a
   let completed = false;
   let queued = false;
   const storage = { completeMultipartUpload: async () => { completed = true; return { contentLength: FILE_SIZE, contentType: 'video/mp4' }; } };
-  const service = new UploadIntelligenceService(prisma, storage, { enqueue: async id => { queued = id === ANALYSIS; } });
+  const billing = { assertFeature: async () => ({ allowed: true, feature: 'uploadIntelligence' }) };
+  const service = new UploadIntelligenceService(prisma, storage, { enqueue: async id => { queued = id === ANALYSIS; } }, billing);
   const result = await service.completeUpload(USER, WORKSPACE, ANALYSIS);
   assert.equal(completed, true);
   assert.equal(queued, true);
