@@ -110,3 +110,13 @@ CREATE TABLE workspace_notifications (
   CONSTRAINT workspace_notifications_status_check CHECK (status IN ('PENDING','SENT','FAILED','READ'))
 );
 CREATE INDEX workspace_notifications_inbox ON workspace_notifications(workspace_id, user_id, created_at DESC);
+
+
+-- Retry-safe email outbox metadata. Existing in-app notifications remain unaffected.
+ALTER TABLE workspace_notifications
+  ADD COLUMN IF NOT EXISTS attempt_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz(6) NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS last_error text;
+CREATE INDEX IF NOT EXISTS workspace_notifications_email_outbox
+  ON workspace_notifications(next_attempt_at, created_at)
+  WHERE channel='EMAIL' AND status IN ('PENDING','FAILED');
