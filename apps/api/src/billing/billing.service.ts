@@ -185,13 +185,45 @@ export class BillingService {
     if (!input.idempotencyKey || input.idempotencyKey.length > 180 || input.periodEnd <= input.periodStart) {
       throw new BadRequestException('A valid idempotency key and usage period are required');
     }
-    const result = await this.prisma.$executeRawUnsafe(
-      `INSERT INTO usage_events (workspace_id,metric,quantity,period_start,period_end,idempotency_key,source,metadata)
-       VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT (idempotency_key) DO NOTHING`,
-      input.workspaceId, input.metric, input.quantity, input.periodStart, input.periodEnd,
-      input.idempotencyKey, input.source.slice(0, 80), JSON.stringify(input.metadata ?? {}),
-    );
-    return { recorded: result === 1 };
+    await this.ensureCatalog();
+    return this.prisma.$transaction(async tx => {
+      // Serialize metering per workspace so simultaneous requests cannot exceed a plan cap.
+      await tx.$queryRawUnsafe('SELECT id FROM workspaces WHERE id=$1::uuid FOR UPDATE', input.workspaceId);
+      const existing = await tx.$queryRawUnsafe<any[]>(
+        'SELECT id FROM usage_events WHERE idempotency_key=$1 LIMIT 1', input.idempotencyKey,
+      );
+      if (existing.length) return { recorded: false };
+
+      const planRows = await tx.$queryRawUnsafe<any[]>(
+        `SELECT COALESCE(
+           (SELECT p.limits FROM workspace_subscriptions s JOIN billing_plans p ON p.id=s.plan_id
+            WHERE s.workspace_id=$1::uuid AND s.is_current=true AND s.status IN ('ACTIVE','TRIALING') LIMIT 1),
+           (SELECT limits FROM billing_plans WHERE code='free' AND is_active=true LIMIT 1),
+           '{}'::jsonb
+         ) AS limits`, input.workspaceId,
+      );
+      const configuredLimit = planRows[0]?.limits?.[input.metric];
+      if (configuredLimit !== undefined && configuredLimit !== null) {
+        const limit = Number(configuredLimit);
+        if (!Number.isSafeInteger(limit) || limit < 0) throw new BadRequestException('The configured plan usage limit is invalid');
+        const usageRows = await tx.$queryRawUnsafe<any[]>(
+          `SELECT COALESCE(SUM(quantity),0)::bigint AS quantity FROM usage_events
+           WHERE workspace_id=$1::uuid AND metric=$2 AND period_start < $4 AND period_end > $3`,
+          input.workspaceId, input.metric, input.periodStart, input.periodEnd,
+        );
+        if (Number(usageRows[0]?.quantity ?? 0) + input.quantity > limit) {
+          throw new TooManyRequestsException(`Your workspace has reached its ${input.metric} limit for this billing period.`);
+        }
+      }
+
+      const inserted = await tx.$executeRawUnsafe(
+        `INSERT INTO usage_events (workspace_id,metric,quantity,period_start,period_end,idempotency_key,source,metadata)
+         VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT (idempotency_key) DO NOTHING`,
+        input.workspaceId, input.metric, input.quantity, input.periodStart, input.periodEnd,
+        input.idempotencyKey, input.source.slice(0, 80), JSON.stringify(input.metadata ?? {}),
+      );
+      return { recorded: inserted === 1 };
+    });
   }
 
   async getUsage(userId: string, workspaceId: string) {
