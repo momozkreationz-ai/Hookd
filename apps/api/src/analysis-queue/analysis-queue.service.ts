@@ -35,8 +35,18 @@ export class AnalysisQueueService implements OnModuleDestroy {
 
   async checkConnection(): Promise<void> {
     const client = await this.getQueue().client;
-    const response = await client.ping();
-    if (response !== 'PONG') throw new Error('Redis did not respond to health check');
+    let timeout: NodeJS.Timeout | undefined;
+    try {
+      const response = await Promise.race([
+        client.ping(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('Redis health check timed out')), 2000);
+        }),
+      ]);
+      if (response !== 'PONG') throw new Error('Redis did not respond to health check');
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
   }
 
   async enqueue(analysisId: string): Promise<void> {
