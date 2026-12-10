@@ -132,6 +132,10 @@ test('upload analysis creation enforces entitlement and records idempotent usage
     assertFeature: async (_user, _workspace, feature) => {
       assert.equal(feature, 'uploadIntelligence');
     },
+    assertUsageLimit: async (_user, _workspace, metric) => {
+      assert.equal(metric, 'upload.analysis_created');
+      return { allowed: true, limit: null, remaining: null };
+    },
     recordUsage: async event => { usage.push(event); return { recorded: true }; },
   };
   const service = new UploadIntelligenceService(prisma, {}, {}, billing);
@@ -153,6 +157,7 @@ test('upload analysis creation stops when workspace plan excludes upload intelli
   prisma.uploadAnalysis.create = async () => { created += 1; };
   const billing = {
     assertFeature: async () => { throw new Error('Your workspace plan does not include uploadIntelligence.'); },
+    assertUsageLimit: async () => ({ allowed: true, limit: null, remaining: null }),
     recordUsage: async () => ({ recorded: true }),
   };
   const service = new UploadIntelligenceService(prisma, {}, {}, billing);
