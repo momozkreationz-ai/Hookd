@@ -159,6 +159,7 @@ export class UploadIntelligenceService {
 
   async completeUpload(userId: string, workspaceId: string, analysisId: string) {
     await this.membership(userId, workspaceId);
+    await this.billing.assertFeature(userId, workspaceId, 'uploadIntelligence');
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
     if (!row) throw new NotFoundException('Upload analysis not found');
     if (row.status === 'COMPLETED') return { id: row.id, status: 'COMPLETED', uploadVerified: true, processing: 'COMPLETED' };
