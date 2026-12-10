@@ -5,7 +5,6 @@ export class EmailService {
     const apiKey = process.env.RESEND_API_KEY;
     const from = process.env.EMAIL_FROM;
     if (!apiKey || !from) {
-      if (process.env.NODE_ENV !== 'production') return;
       throw new ServiceUnavailableException('Email delivery is not configured');
     }
     const response = await fetch('https://api.resend.com/emails', {
