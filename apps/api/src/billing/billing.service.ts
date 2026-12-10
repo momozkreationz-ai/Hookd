@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, TooManyRequestsException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentProviderRegistry } from './payment-provider';
@@ -173,7 +173,7 @@ export class BillingService {
     );
     const used = Number(usageRows[0]?.quantity ?? 0);
     if (used + requestedQuantity > limit) {
-      throw new TooManyRequestsException(`Your workspace has reached its ${metric} limit for this billing period.`);
+      throw new HttpException(`Your workspace has reached its ${metric} limit for this billing period.`, HttpStatus.TOO_MANY_REQUESTS);
     }
     return { allowed: true, limit, remaining: Math.max(0, limit - used - requestedQuantity) };
   }
@@ -212,7 +212,7 @@ export class BillingService {
           input.workspaceId, input.metric, input.periodStart, input.periodEnd,
         );
         if (Number(usageRows[0]?.quantity ?? 0) + input.quantity > limit) {
-          throw new TooManyRequestsException(`Your workspace has reached its ${input.metric} limit for this billing period.`);
+          throw new HttpException(`Your workspace has reached its ${input.metric} limit for this billing period.`, HttpStatus.TOO_MANY_REQUESTS);
         }
       }
 
