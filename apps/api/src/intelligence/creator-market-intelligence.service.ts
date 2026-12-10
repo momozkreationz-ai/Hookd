@@ -49,6 +49,7 @@ export class CreatorMarketIntelligenceService {
   async discoverCompetitors(userId: string, workspaceId: string, query: string, seedChannelIds: string[] = []) {
     await this.assertWorkspace(userId, workspaceId);
     await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
+    await this.billing.assertUsageLimit(userId, workspaceId, 'research.competitor_discovery');
     const youtube = this.youtube();
     const cleanQuery = query.trim().slice(0, 160);
     if (cleanQuery.length < 3) throw new BadRequestException('query must contain at least 3 characters');
