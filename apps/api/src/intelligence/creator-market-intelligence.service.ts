@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { google } from 'googleapis';
 import { PrismaService } from '../prisma/prisma.service';
+import { BillingService } from '../billing/billing.service';
 
 type PublicChannel = {
   channelId: string; title: string; description: string; customUrl: string | null;
@@ -19,7 +20,17 @@ const duration = (v?: string | null) => {
 
 @Injectable()
 export class CreatorMarketIntelligenceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly billing: BillingService) {}
+
+  private async meterResearch(workspaceId: string, researchId: string) {
+    const now = new Date();
+    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    await this.billing.recordUsage({
+      workspaceId, metric: 'research.competitor_discovery', quantity: 1, source: 'creator_market_intelligence',
+      idempotencyKey: `competitor-discovery:${researchId}`, periodStart, periodEnd,
+    });
+  }
 
   private async assertWorkspace(userId: string, workspaceId: string) {
     const member = await this.prisma.workspaceMembership.findUnique({
@@ -57,6 +68,7 @@ export class CreatorMarketIntelligenceService {
     const channelIds = [...ids].slice(0, 30);
     if (!channelIds.length) {
       const record = await this.saveResearch(workspaceId, userId, 'COMPETITORS', cleanQuery, { candidates: [], quotaUnits, coverage: 'no_candidates' });
+      await this.meterResearch(workspaceId, record.id);
       return { researchId: record.id, query: cleanQuery, candidates: [], quotaUnits, coverage: 'no_candidates' };
     }
     const response = await youtube.channels.list({ part: ['snippet', 'statistics', 'contentDetails'], id: channelIds, maxResults: 50 });
@@ -88,6 +100,7 @@ export class CreatorMarketIntelligenceService {
       candidates: rankedCandidates, quotaUnits, coverage: rankedCandidates.length >= 10 ? 'partial_sample' : 'limited_sample',
       source: 'YouTube Data API v3 search.list + channels.list', collectedAt: new Date().toISOString(),
     });
+    await this.meterResearch(workspaceId, record.id);
     return { researchId: record.id, query: cleanQuery, candidates: rankedCandidates, quotaUnits, coverage: rankedCandidates.length >= 10 ? 'partial_sample' : 'limited_sample',
       limitations: ['Candidates are public-channel matches, not verified direct competitors.', 'Subscriber and lifetime view counts are public channel metadata and may be hidden or delayed.', 'YouTube search results are relevance-ranked and do not represent the complete market.'] };
   }
