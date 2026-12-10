@@ -22,11 +22,14 @@ export class NotificationDeliveryService implements OnModuleInit, OnModuleDestro
     this.running = true;
     try {
       while (!this.stopped) {
-        const delivered = await this.deliverOne();
-        if (!delivered) await new Promise(resolve => setTimeout(resolve, 2500));
+        try {
+          const delivered = await this.deliverOne();
+          if (!delivered) await new Promise(resolve => setTimeout(resolve, 2500));
+        } catch (error) {
+          this.logger.error('Notification outbox poll failed; retrying shortly', error instanceof Error ? error.stack : String(error));
+          await new Promise(resolve => setTimeout(resolve, 5000));
+        }
       }
-    } catch (error) {
-      this.logger.error('Notification outbox worker stopped after an unexpected error', error instanceof Error ? error.stack : String(error));
     } finally {
       this.running = false;
     }
@@ -47,7 +50,8 @@ export class NotificationDeliveryService implements OnModuleInit, OnModuleDestro
       if (!rows.length) return null;
       const item = rows[0];
       await tx.$executeRawUnsafe(
-        `UPDATE workspace_notifications SET status='PENDING',attempt_count=attempt_count+1
+        `UPDATE workspace_notifications SET status='PENDING',attempt_count=attempt_count+1,
+           next_attempt_at=now() + interval '2 minutes'
          WHERE id=$1::uuid`, item.id,
       );
       return item;
