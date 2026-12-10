@@ -74,6 +74,24 @@ export class BillingService {
     };
   }
 
+  async assertFeature(userId: string, workspaceId: string, featureKey: string) {
+    if (!/^[a-z][A-Za-z0-9]{1,79}$/.test(featureKey)) throw new BadRequestException('Invalid feature key');
+    await this.membership(userId, workspaceId);
+    await this.ensureCatalog();
+    const rows = await this.prisma.$queryRawUnsafe<any[]>(
+      `SELECT COALESCE(
+         (SELECT p.features FROM workspace_subscriptions s JOIN billing_plans p ON p.id=s.plan_id
+          WHERE s.workspace_id=$1::uuid AND s.is_current=true AND s.status IN ('ACTIVE','TRIALING') LIMIT 1),
+         (SELECT features FROM billing_plans WHERE code='free' AND is_active=true LIMIT 1),
+         '{}'::jsonb
+       ) AS features`, workspaceId,
+    );
+    const features = rows[0]?.features ?? {};
+    // Missing keys remain compatible with existing workspaces; only an explicit false disables a feature.
+    if (features[featureKey] === false) throw new ForbiddenException(`Your workspace plan does not include ${featureKey}.`);
+    return { allowed: true, feature: featureKey };
+  }
+
   async changePlan(userId: string, workspaceId: string, planCode: string) {
     await this.manager(userId, workspaceId);
     if (!/^[a-z0-9_-]{2,40}$/.test(planCode)) throw new BadRequestException('Invalid plan code');
