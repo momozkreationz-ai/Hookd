@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, TooManyRequestsException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentProviderRegistry } from './payment-provider';
@@ -143,6 +143,39 @@ export class BillingService {
     // Event-specific subscription/invoice transitions remain disabled until a provider-specific
     // mapping and reconciliation tests exist. Receiving an event never activates paid access.
     return { accepted: true, duplicate: inserted === 0, processed: false };
+  }
+
+  async assertUsageLimit(userId: string, workspaceId: string, metric: string, requestedQuantity = 1) {
+    if (!/^[a-z][a-z0-9_.-]{1,79}$/.test(metric) || !Number.isSafeInteger(requestedQuantity) || requestedQuantity <= 0) {
+      throw new BadRequestException('A valid usage metric and positive quantity are required');
+    }
+    await this.membership(userId, workspaceId);
+    await this.ensureCatalog();
+    const rows = await this.prisma.$queryRawUnsafe<any[]>(
+      `SELECT COALESCE(
+         (SELECT p.limits FROM workspace_subscriptions s JOIN billing_plans p ON p.id=s.plan_id
+          WHERE s.workspace_id=$1::uuid AND s.is_current=true AND s.status IN ('ACTIVE','TRIALING') LIMIT 1),
+         (SELECT limits FROM billing_plans WHERE code='free' AND is_active=true LIMIT 1),
+         '{}'::jsonb
+       ) AS limits`, workspaceId,
+    );
+    const configuredLimit = rows[0]?.limits?.[metric];
+    if (configuredLimit === undefined || configuredLimit === null) return { allowed: true, limit: null, remaining: null };
+    const limit = Number(configuredLimit);
+    if (!Number.isSafeInteger(limit) || limit < 0) throw new BadRequestException('The configured plan usage limit is invalid');
+    const now = new Date();
+    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const usageRows = await this.prisma.$queryRawUnsafe<any[]>(
+      `SELECT COALESCE(SUM(quantity),0)::bigint AS quantity FROM usage_events
+       WHERE workspace_id=$1::uuid AND metric=$2 AND period_start < $4 AND period_end > $3`,
+      workspaceId, metric, periodStart, periodEnd,
+    );
+    const used = Number(usageRows[0]?.quantity ?? 0);
+    if (used + requestedQuantity > limit) {
+      throw new TooManyRequestsException(`Your workspace has reached its ${metric} limit for this billing period.`);
+    }
+    return { allowed: true, limit, remaining: Math.max(0, limit - used - requestedQuantity) };
   }
 
   async recordUsage(input: { workspaceId: string; metric: string; quantity: number; source: string; idempotencyKey: string; periodStart: Date; periodEnd: Date; metadata?: Record<string, unknown> }) {
