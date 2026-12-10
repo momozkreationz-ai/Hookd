@@ -61,7 +61,7 @@ export class NotificationDeliveryService implements OnModuleInit, OnModuleDestro
     try {
       const safeSubject = String(claimed.subject ?? 'A Hookd workspace update').slice(0, 180);
       const html = this.renderEmail(safeSubject, String(claimed.body ?? ''));
-      await this.email.send(String(claimed.email), safeSubject, html);
+      await this.email.send(String(claimed.email), safeSubject, html, `workspace-notification/${claimed.id}`);
       await this.prisma.$executeRawUnsafe(
         `UPDATE workspace_notifications SET status='SENT',sent_at=now(),last_error=NULL
          WHERE id=$1::uuid`, claimed.id,
