@@ -11,6 +11,7 @@ function fixture(role = 'OWNER') {
       calls.push({ kind: 'query', sql, args });
       if (sql.includes('FROM workspace_memberships')) return [{ role, name: 'Studio' }];
       if (sql.includes('FROM billing_plans WHERE code')) return [{ id: 'plan-1', code: args[0], price_minor: args[0] === 'free' ? 0n : null, currency: null }];
+      if (sql.includes('FROM workspace_subscriptions s JOIN billing_plans')) return [{ features: { creatorIntelligence: true, uploadIntelligence: true } }];
       if (sql.includes('FROM workspace_subscriptions')) return [];
       if (sql.includes('FROM billing_plans WHERE is_active')) return [];
       if (sql.includes('FROM usage_events')) return [];
@@ -94,4 +95,27 @@ test('payment webhook signatures are verified against raw bytes before idempoten
   assert.equal(verifiedBytes, rawBody);
   assert.deepEqual(result, { accepted: true, duplicate: false, processed: false });
   assert.ok(calls.some(call => call.sql.includes('payment_webhook_events') && call.sql.includes('signature_verified')));
+});
+
+test('feature entitlements allow enabled free features and reject explicit plan exclusions', async () => {
+  const { service, prisma } = fixture();
+  assert.deepEqual(await service.assertFeature('user-1', 'workspace-1', 'creatorIntelligence'), {
+    allowed: true, feature: 'creatorIntelligence',
+  });
+  const original = prisma.$queryRawUnsafe;
+  prisma.$queryRawUnsafe = async (sql, ...args) => {
+    if (sql.includes('FROM workspace_memberships')) return [{ role: 'OWNER', name: 'Studio' }];
+    if (sql.includes('FROM workspace_subscriptions s JOIN billing_plans')) return [{ features: { creatorIntelligence: false } }];
+    return original(sql, ...args);
+  };
+  await assert.rejects(
+    () => service.assertFeature('user-1', 'workspace-1', 'creatorIntelligence'),
+    /does not include creatorIntelligence/,
+  );
+});
+
+test('feature entitlements require workspace membership', async () => {
+  const { service, prisma } = fixture();
+  prisma.$queryRawUnsafe = async () => [];
+  await assert.rejects(() => service.assertFeature('outsider', 'workspace-1', 'creatorIntelligence'), /Workspace not found/);
 });
