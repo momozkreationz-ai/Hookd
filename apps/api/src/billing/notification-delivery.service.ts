@@ -45,7 +45,7 @@ export class NotificationDeliveryService implements OnModuleInit, OnModuleDestro
           AND n.next_attempt_at <= now() AND n.attempt_count < 6
           AND n.user_id IS NOT NULL
         ORDER BY n.created_at
-        FOR UPDATE OF n SKIP LOCKED LIMIT 1
+        LIMIT 1 FOR UPDATE OF n SKIP LOCKED
       `);
       if (!rows.length) return null;
       const item = rows[0];
