@@ -118,3 +118,47 @@ test('automatic outcome tracking stores a public YouTube metrics snapshot', asyn
     else process.env.YOUTUBE_API_KEY = previousKey;
   }
 });
+
+test('upload analysis creation enforces entitlement and records idempotent usage', async () => {
+  const row = {
+    id: ANALYSIS, status: 'DRAFT', title: 'Test video', fileName: 'video.mp4',
+    mimeType: 'video/mp4', fileSizeBytes: BigInt(FILE_SIZE), consentAt: new Date(), createdAt: new Date(),
+  };
+  const prisma = basePrisma(row);
+  let created = 0;
+  prisma.uploadAnalysis.create = async () => { created += 1; return row; };
+  const usage = [];
+  const billing = {
+    assertFeature: async (_user, _workspace, feature) => {
+      assert.equal(feature, 'uploadIntelligence');
+    },
+    recordUsage: async event => { usage.push(event); return { recorded: true }; },
+  };
+  const service = new UploadIntelligenceService(prisma, {}, {}, billing);
+  const dto = {
+    consentToAnalysis: true, consentToAiAnalysis: false, mimeType: 'video/mp4',
+    fileSizeBytes: FILE_SIZE, title: 'Test video', fileName: 'video.mp4', tags: [],
+  };
+  const result = await service.createDraft(USER, WORKSPACE, dto);
+  assert.equal(result.id, ANALYSIS);
+  assert.equal(created, 1);
+  assert.equal(usage.length, 1);
+  assert.equal(usage[0].metric, 'upload.analysis_created');
+  assert.equal(usage[0].idempotencyKey, `upload-analysis:${ANALYSIS}:created`);
+});
+
+test('upload analysis creation stops when workspace plan excludes upload intelligence', async () => {
+  const prisma = basePrisma({});
+  let created = 0;
+  prisma.uploadAnalysis.create = async () => { created += 1; };
+  const billing = {
+    assertFeature: async () => { throw new Error('Your workspace plan does not include uploadIntelligence.'); },
+    recordUsage: async () => ({ recorded: true }),
+  };
+  const service = new UploadIntelligenceService(prisma, {}, {}, billing);
+  await assert.rejects(() => service.createDraft(USER, WORKSPACE, {
+    consentToAnalysis: true, mimeType: 'video/mp4', fileSizeBytes: FILE_SIZE,
+    title: 'Test video', fileName: 'video.mp4', tags: [],
+  }), /does not include uploadIntelligence/);
+  assert.equal(created, 0);
+});
