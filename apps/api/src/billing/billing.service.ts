@@ -8,7 +8,7 @@ type OnboardingStep = typeof ONBOARDING_STEPS[number];
 
 @Injectable()
 export class BillingService {
-  constructor(private readonly prisma: PrismaService, private readonly providers: PaymentProviderRegistry) {}
+  constructor(private readonly prisma: PrismaService, private readonly providers: PaymentProviderRegistry = new PaymentProviderRegistry()) {}
 
   private async membership(userId: string, workspaceId: string) {
     const rows = await this.prisma.$queryRawUnsafe<any[]>(
