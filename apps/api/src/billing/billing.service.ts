@@ -189,6 +189,12 @@ export class BillingService {
          ON CONFLICT (idempotency_key) DO NOTHING`,
         workspaceId, userId, `onboarding-complete:${workspaceId}`,
       );
+      await this.prisma.$executeRawUnsafe(
+        `INSERT INTO workspace_notifications (workspace_id,user_id,notification_type,channel,status,subject,body,idempotency_key)
+         VALUES ($1::uuid,$2::uuid,'onboarding.completed','EMAIL','PENDING','Your Hookd workspace is ready','Your workspace setup is complete. You can now explore creator intelligence and discover your next content opportunities.',$3)
+         ON CONFLICT (idempotency_key) DO NOTHING`,
+        workspaceId, userId, `onboarding-complete-email:${workspaceId}:${userId}`,
+      );
     }
     return this.getOnboarding(userId, workspaceId);
   }
