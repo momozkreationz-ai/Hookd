@@ -24,5 +24,7 @@ ENV HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=builder /workspace/apps/web/.next/standalone ./
 COPY --from=builder /workspace/apps/web/.next/static ./apps/web/.next/static
+RUN mkdir -p /app/apps/web/.next/cache && chown -R node:node /app
+USER node
 EXPOSE 3001
 CMD ["node", "apps/web/server.js"]
