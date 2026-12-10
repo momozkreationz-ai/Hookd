@@ -150,3 +150,20 @@ test('usage limits remain unlimited when the plan does not configure a metric ca
     { allowed: true, limit: null, remaining: null },
   );
 });
+
+test('usage metering atomically blocks events that exceed the configured plan cap', async () => {
+  const { service, prisma } = fixture();
+  const original = prisma.$queryRawUnsafe;
+  prisma.$queryRawUnsafe = async (sql, ...args) => {
+    if (sql.includes('FROM usage_events WHERE idempotency_key')) return [];
+    if (sql.includes('p.limits')) return [{ limits: { 'upload.analysis_created': 1 } }];
+    if (sql.includes('FROM usage_events') && sql.includes('SUM(quantity)')) return [{ quantity: 1n }];
+    return original(sql, ...args);
+  };
+  await assert.rejects(() => service.recordUsage({
+    workspaceId: 'workspace-1', metric: 'upload.analysis_created', quantity: 1, source: 'upload',
+    idempotencyKey: 'upload-cap-test', periodStart: new Date('2026-12-01T00:00:00Z'),
+    periodEnd: new Date('2027-01-01T00:00:00Z'),
+  }), /reached its upload.analysis_created limit/);
+  assert.equal(prisma.calls.some(call => call.kind === 'execute' && call.sql.includes('INSERT INTO usage_events')), false);
+});
