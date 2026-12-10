@@ -22,12 +22,12 @@ const duration = (v?: string | null) => {
 export class CreatorMarketIntelligenceService {
   constructor(private readonly prisma: PrismaService, private readonly billing: BillingService) {}
 
-  private async meterResearch(workspaceId: string, researchId: string) {
+  private async meterResearch(workspaceId: string, researchId: string, metric = 'research.competitor_discovery') {
     const now = new Date();
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     await this.billing.recordUsage({
-      workspaceId, metric: 'research.competitor_discovery', quantity: 1, source: 'creator_market_intelligence',
+      workspaceId, metric, quantity: 1, source: 'creator_market_intelligence',
       idempotencyKey: `competitor-discovery:${researchId}`, periodStart, periodEnd,
     });
   }
@@ -108,6 +108,7 @@ export class CreatorMarketIntelligenceService {
 
   async benchmarks(userId: string, workspaceId: string, windowDays = 30) {
     await this.assertWorkspace(userId, workspaceId);
+    await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
     const latest = await this.prisma.creatorResearchRecord.findFirst({
       where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } },
@@ -155,6 +156,7 @@ export class CreatorMarketIntelligenceService {
     const record = await this.saveResearch(workspaceId, userId, 'BENCHMARKS', String(windowDays), {
       channelRows, windowDays, quotaUnits, collectedAt: new Date().toISOString(),
     });
+    await this.meterResearch(workspaceId, record.id, 'research.competitor_benchmarks');
     return {
       researchId: record.id, windowDays, cohortSize: channelRows.length,
       benchmarks: channelRows.map(({ videos, ...row }) => row),
@@ -168,6 +170,7 @@ export class CreatorMarketIntelligenceService {
 
   async marketTrends(userId: string, workspaceId: string, windowDays = 30) {
     await this.assertWorkspace(userId, workspaceId);
+    await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
     const latest = await this.prisma.creatorResearchRecord.findFirst({
       where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } }, orderBy: { collectedAt: 'desc' },
@@ -219,6 +222,7 @@ export class CreatorMarketIntelligenceService {
         exampleTitles:value.examples };
     }).sort((a,b)=>(b.publishingChange??-1)-(a.publishingChange??-1)).slice(0,40);
     const record=await this.saveResearch(workspaceId,userId,'MARKET_TRENDS',String(windowDays),{topics,channels,quotaUnits,collectedAt:new Date(now).toISOString()});
+    await this.meterResearch(workspaceId, record.id, 'research.market_trends');
     return { researchId:record.id, windowDays, comparisonWindow:`preceding ${windowDays} days`, cohortSize:channels.length,
       videosAnalyzed:collectedVideos, quotaUnits, collectedAt:new Date(now).toISOString(),
       coverage:channels.length>1?'multi_channel_public_sample':'single_channel_sample', topics,
