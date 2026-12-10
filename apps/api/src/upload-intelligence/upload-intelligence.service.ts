@@ -32,6 +32,7 @@ export class UploadIntelligenceService {
   async createDraft(userId: string, workspaceId: string, dto: CreateUploadAnalysisDto) {
     await this.membership(userId, workspaceId);
     await this.billing.assertFeature(userId, workspaceId, 'uploadIntelligence');
+    await this.billing.assertUsageLimit(userId, workspaceId, 'upload.analysis_created');
     if (dto.consentToAnalysis !== true) throw new BadRequestException('Explicit consent is required before creating an analysis');
     if (!ALLOWED_VIDEO_TYPES.has(dto.mimeType.toLowerCase())) throw new BadRequestException('Unsupported video format');
     if (dto.fileSizeBytes > MAX_VIDEO_BYTES) throw new BadRequestException('Video exceeds the 2 GB analysis limit');
