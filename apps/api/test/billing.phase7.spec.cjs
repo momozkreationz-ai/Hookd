@@ -119,3 +119,34 @@ test('feature entitlements require workspace membership', async () => {
   prisma.$queryRawUnsafe = async () => [];
   await assert.rejects(() => service.assertFeature('outsider', 'workspace-1', 'creatorIntelligence'), /Workspace not found/);
 });
+
+test('usage limits permit requests below the monthly cap and block overages', async () => {
+  const { service, prisma } = fixture();
+  const original = prisma.$queryRawUnsafe;
+  let used = 1n;
+  prisma.$queryRawUnsafe = async (sql, ...args) => {
+    if (sql.includes('p.limits')) return [{ limits: { 'upload.analysis_created': 2 } }];
+    if (sql.includes('FROM usage_events')) return [{ quantity: used }];
+    return original(sql, ...args);
+  };
+  const allowed = await service.assertUsageLimit('user-1', 'workspace-1', 'upload.analysis_created');
+  assert.deepEqual(allowed, { allowed: true, limit: 2, remaining: 0 });
+  used = 2n;
+  await assert.rejects(
+    () => service.assertUsageLimit('user-1', 'workspace-1', 'upload.analysis_created'),
+    /reached its upload.analysis_created limit/,
+  );
+});
+
+test('usage limits remain unlimited when the plan does not configure a metric cap', async () => {
+  const { service, prisma } = fixture();
+  const original = prisma.$queryRawUnsafe;
+  prisma.$queryRawUnsafe = async (sql, ...args) => {
+    if (sql.includes('p.limits')) return [{ limits: {} }];
+    return original(sql, ...args);
+  };
+  assert.deepEqual(
+    await service.assertUsageLimit('user-1', 'workspace-1', 'research.search'),
+    { allowed: true, limit: null, remaining: null },
+  );
+});
