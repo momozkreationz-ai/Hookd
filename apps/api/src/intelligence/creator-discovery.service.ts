@@ -93,6 +93,7 @@ export class CreatorDiscoveryService {
 
   async ideas(userId: string, workspaceId: string, brief: CreatorIdeaBriefDto) {
     await this.assertWorkspace(userId, workspaceId);
+    await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
     const briefText = [brief.idea, brief.interests, brief.skills, brief.intendedAudience, brief.goals,
       ...(brief.preferredFormats ?? []), brief.constraints].filter(Boolean).join(' ');
     const keywords = terms(briefText);
