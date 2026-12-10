@@ -91,7 +91,8 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 
 ## Current inventory notes
 
-- Health controller currently exposes liveness and a database-only readiness check. Redis/worker health and dependency status need separate consideration; readiness must not become a public information leak.
+- API liveness is dependency-independent. Readiness now checks PostgreSQL and Redis, returns only sanitized dependency states, and bounds the Redis probe to two seconds. It does not expose connection strings, credentials, hostnames, or raw dependency errors.
+- Worker process liveness is not yet independently exposed to an external monitor. The worker's process supervision and queue-failure signals remain part of 8A/8B follow-up.
 - Production Compose currently runs Prisma migrations in the API container startup command. This needs an explicit single-run migration strategy and rollback review before real production use.
 - The deployment CI validates shell syntax, Compose configuration, and image builds, but does not yet exercise backup/restore or full service startup.
 - The self-hosted runbook documents local PostgreSQL dumps and off-VM copy expectations; automated off-site backup is not yet established.
@@ -102,3 +103,4 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 - 2026-12-10: Phase 7 merged to `develop` as `133fc55702b6f3895c96e048f5f0c76ab9aa00aa`.
 - 2026-12-10: Phase 8 branch created from the completed `develop` head. Initial readiness inventory recorded.
 - 2026-12-10: 8A hardening started. API, worker, and web production images now explicitly run as the unprivileged `node` user; API/web runtime files are owned by that user. Production API, worker, and web Compose services disable privilege escalation. Repository CI now enforces non-root runtime configuration with a regression check.
+- 2026-12-10: API readiness now checks PostgreSQL and Redis; Redis probing has a two-second bound. Added tests for healthy dependencies, independent liveness, sanitized database/Redis failures, and HTTP 503 readiness behavior. Latest CI for the readiness change is running; do not treat the tests as validated until the final head's workflows pass.
