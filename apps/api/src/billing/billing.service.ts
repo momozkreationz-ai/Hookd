@@ -1,13 +1,14 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { PaymentProviderRegistry } from './payment-provider';
 
 const ONBOARDING_STEPS = ['connect_youtube', 'run_first_research', 'review_first_opportunity', 'invite_team'] as const;
 type OnboardingStep = typeof ONBOARDING_STEPS[number];
 
 @Injectable()
 export class BillingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly providers: PaymentProviderRegistry) {}
 
   private async membership(userId: string, workspaceId: string) {
     const rows = await this.prisma.$queryRawUnsafe<any[]>(
@@ -104,6 +105,26 @@ export class BillingService {
       );
     });
     return this.getBilling(userId, workspaceId);
+  }
+
+  async receivePaymentWebhook(providerId: string, rawBody: Buffer, headers: Record<string, string | string[] | undefined>) {
+    if (!rawBody?.length || rawBody.length > 1_000_000) throw new BadRequestException('A valid raw webhook body is required');
+    const provider = this.providers.get(providerId);
+    if (!provider) throw new ServiceUnavailableException('This payment provider is not enabled');
+    // Verify the provider signature against the untouched request bytes before parsing or storing anything.
+    const event = await provider.verifyWebhook(rawBody, headers);
+    if (event.provider !== provider.id || !event.externalEventId || event.externalEventId.length > 180 ||
+        !event.eventType || event.eventType.length > 120) {
+      throw new BadRequestException('The verified webhook event is invalid');
+    }
+    const inserted = await this.prisma.$executeRawUnsafe(
+      `INSERT INTO payment_webhook_events (provider,external_event_id,event_type,payload,signature_verified)
+       VALUES ($1,$2,$3,$4::jsonb,true) ON CONFLICT (provider,external_event_id) DO NOTHING`,
+      provider.id, event.externalEventId, event.eventType, JSON.stringify(event.payload),
+    );
+    // Event-specific subscription/invoice transitions remain disabled until a provider-specific
+    // mapping and reconciliation tests exist. Receiving an event never activates paid access.
+    return { accepted: true, duplicate: inserted === 0, processed: false };
   }
 
   async recordUsage(input: { workspaceId: string; metric: string; quantity: number; source: string; idempotencyKey: string; periodStart: Date; periodEnd: Date; metadata?: Record<string, unknown> }) {
