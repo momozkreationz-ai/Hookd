@@ -167,3 +167,35 @@ test('usage metering atomically blocks events that exceed the configured plan ca
   }), /reached its upload.analysis_created limit/);
   assert.equal(calls.some(call => call.kind === 'execute' && call.sql.includes('INSERT INTO usage_events')), false);
 });
+
+
+test('email delivery uses a stable idempotency key and a bounded request timeout', async () => {
+  const { EmailService } = require('../dist/email/email.service');
+  const service = new EmailService();
+  const originalFetch = global.fetch;
+  const previousKey = process.env.RESEND_API_KEY;
+  const previousFrom = process.env.EMAIL_FROM;
+  let request;
+  process.env.RESEND_API_KEY = 'test-key';
+  process.env.EMAIL_FROM = 'Hookd <notifications@example.test>';
+  global.fetch = async (url, options) => {
+    request = { url, options };
+    return { ok: true };
+  };
+  try {
+    await service.send('creator@example.test', 'Workspace update', '<p>Hello</p>', 'workspace-notification/notification-1');
+    assert.equal(request.url, 'https://api.resend.com/emails');
+    assert.equal(request.options.headers['Idempotency-Key'], 'workspace-notification/notification-1');
+    assert.equal(request.options.signal instanceof AbortSignal, true);
+    assert.deepEqual(JSON.parse(request.options.body), {
+      from: 'Hookd <notifications@example.test>',
+      to: ['creator@example.test'],
+      subject: 'Workspace update',
+      html: '<p>Hello</p>',
+    });
+  } finally {
+    global.fetch = originalFetch;
+    if (previousKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = previousKey;
+    if (previousFrom === undefined) delete process.env.EMAIL_FROM; else process.env.EMAIL_FROM = previousFrom;
+  }
+});
