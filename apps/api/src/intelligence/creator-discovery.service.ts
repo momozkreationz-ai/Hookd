@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { BillingService } from '../billing/billing.service';
 import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';
 
 const STOP = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top']);
@@ -29,7 +30,17 @@ const terms = (text: string) => [...new Set(text.toLowerCase().normalize('NFKD')
 
 @Injectable()
 export class CreatorDiscoveryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly billing: BillingService) {}
+
+  private async meterDiscovery(workspaceId: string, researchId: string) {
+    const now = new Date();
+    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    await this.billing.recordUsage({
+      workspaceId, metric: 'research.niche_classification', quantity: 1, source: 'creator_discovery',
+      idempotencyKey: `niche-classification:${researchId}`, periodStart, periodEnd,
+    });
+  }
 
   private async assertWorkspace(userId: string, workspaceId: string) {
     const membership = await this.prisma.workspaceMembership.findUnique({
@@ -118,6 +129,8 @@ export class CreatorDiscoveryService {
           taxonomyVersion: 'creator-niche-taxonomy-v1', collectedAt: new Date().toISOString() },
         collectedAt: new Date(), expiresAt: new Date(Date.now() + 30 * 86_400_000) },
     });
+
+    await this.meterDiscovery(workspaceId, classificationRecord.id);
 
     const nicheHypotheses = ranked.slice(0, 8).map((item, index) => ({
       label: item.keyword, rank: index + 1,
