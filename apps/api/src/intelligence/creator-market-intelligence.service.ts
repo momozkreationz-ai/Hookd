@@ -110,6 +110,7 @@ export class CreatorMarketIntelligenceService {
   async benchmarks(userId: string, workspaceId: string, windowDays = 30) {
     await this.assertWorkspace(userId, workspaceId);
     await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
+    await this.billing.assertUsageLimit(userId, workspaceId, 'research.competitor_benchmarks');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
     const latest = await this.prisma.creatorResearchRecord.findFirst({
       where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } },
@@ -172,6 +173,7 @@ export class CreatorMarketIntelligenceService {
   async marketTrends(userId: string, workspaceId: string, windowDays = 30) {
     await this.assertWorkspace(userId, workspaceId);
     await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
+    await this.billing.assertUsageLimit(userId, workspaceId, 'research.market_trends');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
     const latest = await this.prisma.creatorResearchRecord.findFirst({
       where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } }, orderBy: { collectedAt: 'desc' },
