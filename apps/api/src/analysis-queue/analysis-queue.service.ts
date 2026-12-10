@@ -33,6 +33,12 @@ export class AnalysisQueueService implements OnModuleDestroy {
     return this.queue;
   }
 
+  async checkConnection(): Promise<void> {
+    const client = await this.getQueue().client;
+    const response = await client.ping();
+    if (response !== 'PONG') throw new Error('Redis did not respond to health check');
+  }
+
   async enqueue(analysisId: string): Promise<void> {
     await this.getQueue().add('inspect-video', { analysisId }, { jobId: analysisId });
   }
