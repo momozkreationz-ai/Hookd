@@ -63,7 +63,8 @@ export class WorkspacesService {
     } });
     const url = `${process.env.APP_WEB_URL}/accept-invitation?token=${encodeURIComponent(token)}`;
     await this.email.send(email, `Invitation to join ${actor.workspace.name} on Hookd`,
-      `<p>You have been invited to join <strong>${actor.workspace.name}</strong> as ${role}.</p><p><a href="${url}">Accept invitation</a></p><p>This invitation expires in seven days.</p>`);
+      `<p>You have been invited to join <strong>${actor.workspace.name}</strong> as ${role}.</p><p><a href="${url}">Accept invitation</a></p><p>This invitation expires in seven days.</p>`,
+      `workspace-invitation/${invitation.id}`);
     await this.prisma.auditLog.create({ data: { workspaceId, actorUserId: userId, action: 'workspace.invitation.created', resource: 'workspace_invitation', resourceId: invitation.id, metadata: { email, role } } });
     return { id: invitation.id, email, role, expiresAt: invitation.expiresAt };
   }

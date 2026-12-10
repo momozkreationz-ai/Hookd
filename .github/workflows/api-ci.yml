@@ -56,6 +56,8 @@ jobs:
         run: pnpm --filter @hookd/api prisma:generate
       - name: Validate Prisma schema
         run: pnpm --filter @hookd/api prisma:validate
+      - name: Apply all database migrations to a clean PostgreSQL database
+        run: pnpm --filter @hookd/api prisma:migrate:deploy
       - name: Typecheck API
         run: pnpm --filter @hookd/api typecheck
       - name: Build API

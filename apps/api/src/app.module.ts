@@ -11,9 +11,10 @@ import { UploadIntelligenceModule } from './upload-intelligence/upload-intellige
 import { UploadAnalysisWorkerModule } from './upload-intelligence/upload-analysis-worker.module';
 import { AnalysisQueueModule } from './analysis-queue/analysis-queue.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { BillingModule } from './billing/billing.module';
 @Module({
   imports: [PrismaModule, HealthModule, AuthModule, WorkspacesModule, YouTubeModule, IntelligenceModule,
-    AnalysisQueueModule, UploadIntelligenceModule, UploadAnalysisWorkerModule, DashboardModule,
+    AnalysisQueueModule, UploadIntelligenceModule, UploadAnalysisWorkerModule, DashboardModule, BillingModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }])],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

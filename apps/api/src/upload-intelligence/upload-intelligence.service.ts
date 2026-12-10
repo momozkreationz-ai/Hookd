@@ -7,6 +7,7 @@ import { RecordUploadOutcomeDto } from './dto/record-upload-outcome.dto';
 import { AnalysisQueueService } from '../analysis-queue/analysis-queue.service';
 import { StorageService } from '../storage/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { BillingService } from '../billing/billing.service';
 import { CreateUploadAnalysisDto } from './dto/create-upload-analysis.dto';
 import { MultipartPartsDto } from './dto/multipart-parts.dto';
 import { MAX_MULTIPART_PARTS, MULTIPART_PART_SIZE_BYTES, multipartPartCount } from '../storage/storage.service';
@@ -16,7 +17,7 @@ const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm
 
 @Injectable()
 export class UploadIntelligenceService {
-  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly queue: AnalysisQueueService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly queue: AnalysisQueueService, private readonly billing: BillingService) {}
 
   private async membership(userId: string, workspaceId: string) {
     const member = await this.prisma.workspaceMembership.findUnique({
@@ -30,6 +31,8 @@ export class UploadIntelligenceService {
 
   async createDraft(userId: string, workspaceId: string, dto: CreateUploadAnalysisDto) {
     await this.membership(userId, workspaceId);
+    await this.billing.assertFeature(userId, workspaceId, 'uploadIntelligence');
+    await this.billing.assertUsageLimit(userId, workspaceId, 'upload.analysis_created');
     if (dto.consentToAnalysis !== true) throw new BadRequestException('Explicit consent is required before creating an analysis');
     if (!ALLOWED_VIDEO_TYPES.has(dto.mimeType.toLowerCase())) throw new BadRequestException('Unsupported video format');
     if (dto.fileSizeBytes > MAX_VIDEO_BYTES) throw new BadRequestException('Video exceeds the 2 GB analysis limit');
@@ -46,6 +49,15 @@ export class UploadIntelligenceService {
       workspaceId, actorUserId: userId, action: 'upload_analysis.draft_created', resource: 'upload_analysis',
       resourceId: row.id, metadata: { mimeType: row.mimeType, fileSizeBytes: dto.fileSizeBytes, consentRecorded: true, aiConsentRecorded: dto.consentToAiAnalysis === true },
     } });
+    const now = new Date();
+    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    await this.billing.recordUsage({
+      workspaceId, metric: 'upload.analysis_created', quantity: 1, source: 'upload_intelligence',
+      idempotencyKey: `upload-analysis:${row.id}:created`, periodStart, periodEnd,
+      metadata: { analysisId: row.id, mimeType: row.mimeType, fileSizeBytes: dto.fileSizeBytes },
+    });
+
     return { ...row, fileSizeBytes: row.fileSizeBytes.toString(), nextStep: 'Request a short-lived upload URL, transfer the selected video to private storage, then confirm the upload.' };
   }
 
@@ -147,6 +159,7 @@ export class UploadIntelligenceService {
 
   async completeUpload(userId: string, workspaceId: string, analysisId: string) {
     await this.membership(userId, workspaceId);
+    await this.billing.assertFeature(userId, workspaceId, 'uploadIntelligence');
     const row = await this.prisma.uploadAnalysis.findFirst({ where: { id: analysisId, workspaceId } });
     if (!row) throw new NotFoundException('Upload analysis not found');
     if (row.status === 'COMPLETED') return { id: row.id, status: 'COMPLETED', uploadVerified: true, processing: 'COMPLETED' };

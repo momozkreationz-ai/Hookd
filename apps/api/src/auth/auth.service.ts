@@ -31,7 +31,7 @@ export class AuthService {
   async sendVerification(user: { id: string; email: string }) {
     const token = await this.createAuthToken(user.id, 'EMAIL_VERIFICATION', 24 * 60 * 60 * 1000);
     const url = `${process.env.APP_WEB_URL}/verify-email?token=${encodeURIComponent(token)}`;
-    await this.email.send(user.email, 'Verify your Hookd email', `<p>Verify your Hookd email address:</p><p><a href="${url}">Verify email</a></p><p>This link expires in 24 hours.</p>`);
+    await this.email.send(user.email, 'Verify your Hookd email', `<p>Verify your Hookd email address:</p><p><a href="${url}">Verify email</a></p><p>This link expires in 24 hours.</p>`, `auth-email-verification/${hash(token)}`);
     return { success: true };
   }
   async verifyEmail(token: string) {
@@ -50,7 +50,7 @@ export class AuthService {
     if (user) {
       const token = await this.createAuthToken(user.id, 'PASSWORD_RESET', 60 * 60 * 1000);
       const url = `${process.env.APP_WEB_URL}/reset-password?token=${encodeURIComponent(token)}`;
-      await this.email.send(user.email, 'Reset your Hookd password', `<p>Use this link to reset your password:</p><p><a href="${url}">Reset password</a></p><p>This link expires in one hour.</p>`);
+      await this.email.send(user.email, 'Reset your Hookd password', `<p>Use this link to reset your password:</p><p><a href="${url}">Reset password</a></p><p>This link expires in one hour.</p>`, `auth-password-reset/${hash(token)}`);
     }
     return { success: true, message: 'If an account exists for that email, instructions will be sent.' };
   }
