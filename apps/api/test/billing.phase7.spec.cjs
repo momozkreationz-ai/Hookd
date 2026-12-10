@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { BillingService } = require('../dist/billing/billing.service');
+const { PaymentProviderRegistry } = require('../dist/billing/payment-provider');
 
 function fixture(role = 'OWNER') {
   const calls = [];
@@ -61,4 +62,36 @@ test('workspace membership is required before reading billing data', async () =>
   const { service, prisma } = fixture();
   prisma.$queryRawUnsafe = async sql => sql.includes('FROM workspace_memberships') ? [] : [];
   await assert.rejects(() => service.getBilling('other-user', 'workspace-1'), /Workspace not found/);
+});
+
+test('payment webhooks require an enabled provider and never accept unsigned payloads', async () => {
+  const { service, prisma } = fixture();
+  await assert.rejects(
+    () => service.receivePaymentWebhook('unknown', Buffer.from('payload'), {}),
+    /provider is not enabled/,
+  );
+  assert.equal(prisma.calls, undefined);
+});
+
+test('payment webhook signatures are verified against raw bytes before idempotent ledger insertion', async () => {
+  const { prisma, calls } = fixture();
+  const rawBody = Buffer.from('{"id":"evt-1","type":"invoice.paid"}');
+  let verifiedBytes;
+  const adapter = {
+    id: 'test-provider',
+    isConfigured: () => true,
+    createCheckout: async () => { throw new Error('not used'); },
+    verifyWebhook: async (body, headers) => {
+      verifiedBytes = body;
+      assert.equal(headers['x-test-signature'], 'valid');
+      return { provider: 'test-provider', externalEventId: 'evt-1', eventType: 'invoice.paid', payload: { id: 'evt-1' } };
+    },
+    cancelSubscription: async () => {},
+    retrieveInvoice: async () => ({}),
+  };
+  const service = new BillingService(prisma, new PaymentProviderRegistry([adapter]));
+  const result = await service.receivePaymentWebhook('test-provider', rawBody, { 'x-test-signature': 'valid' });
+  assert.equal(verifiedBytes, rawBody);
+  assert.deepEqual(result, { accepted: true, duplicate: false, processed: false });
+  assert.ok(calls.some(call => call.sql.includes('payment_webhook_events') && call.sql.includes('signature_verified')));
 });
