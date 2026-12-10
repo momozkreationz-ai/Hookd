@@ -100,4 +100,5 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 ## Progress log
 
 - 2026-12-10: Phase 7 merged to `develop` as `133fc55702b6f3895c96e048f5f0c76ab9aa00aa`.
-- 2026-12-10: Phase 8 branch created from the completed `develop` head. Initial readiness inventory recorded above.
+- 2026-12-10: Phase 8 branch created from the completed `develop` head. Initial readiness inventory recorded.
+- 2026-12-10: 8A hardening started. API, worker, and web production images now explicitly run as the unprivileged `node` user; API/web runtime files are owned by that user. Production API, worker, and web Compose services disable privilege escalation. Repository CI now enforces non-root runtime configuration with a regression check.
