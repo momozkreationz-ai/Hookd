@@ -84,18 +84,19 @@ test('member role changes cannot cross workspace boundaries or modify the owner'
 });
 
 test('workspace administrators cannot remove another administrator or the owner', async () => {
+  let targetRole = 'ADMIN';
   let lookup = 0;
   const prisma = {
     workspaceMembership: {
       findUnique: async () => {
         lookup += 1;
         if (lookup % 2 === 1) return { id: 'actor', role: 'ADMIN', workspace: { id: 'workspace-a', status: 'ACTIVE' } };
-        return { id: 'target', role: lookup === 2 ? 'ADMIN' : 'OWNER', workspace: { id: 'workspace-a', status: 'ACTIVE' } };
+        return { id: 'target', role: targetRole, workspace: { id: 'workspace-a', status: 'ACTIVE' } };
       },
     },
   };
   const service = new WorkspacesService(prisma, {});
   await assert.rejects(() => service.removeMember('admin', 'workspace-a', 'other-admin'), expectStatus(403));
-  lookup = 0;
+  targetRole = 'OWNER';
   await assert.rejects(() => service.removeMember('admin', 'workspace-a', 'owner'), expectStatus(403));
 });
