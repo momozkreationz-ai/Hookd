@@ -172,8 +172,9 @@ export class AuthService {
     return { success: true };
   }
   async profile(userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, displayName: true, emailVerifiedAt: true, createdAt: true } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, displayName: true, emailVerifiedAt: true, createdAt: true, mfaEnabledAt: true } });
     if (!user) throw new UnauthorizedException();
-    return user;
+    const { mfaEnabledAt, ...profile } = user;
+    return { ...profile, mfaEnabled: Boolean(mfaEnabledAt) };
   }
 }
