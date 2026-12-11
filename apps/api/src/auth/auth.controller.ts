@@ -1,4 +1,5 @@
 import { Body, Controller, ForbiddenException, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
@@ -37,6 +38,7 @@ export class AuthController {
   }
 
   @Post('register')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async register(@Body() dto: RegisterDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     this.assertTrustedOrigin(request);
     const result = await this.auth.register(dto);
@@ -45,6 +47,7 @@ export class AuthController {
     return safe;
   }
   @Post('login')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async login(@Body() dto: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     this.assertTrustedOrigin(request);
     const result = await this.auth.login(dto);
@@ -66,11 +69,11 @@ export class AuthController {
     response.clearCookie('hookd_refresh', cookieOptions());
     return { success: true };
   }
-  @Post('verify-email') verifyEmail(@Body() body: VerifyEmailDto) { return this.auth.verifyEmail(body.token); }
+  @Post('verify-email') @Throttle({ default: { limit: 10, ttl: 60_000 } }) verifyEmail(@Body() body: VerifyEmailDto) { return this.auth.verifyEmail(body.token); }
   @Post('resend-verification') @UseGuards(AccessTokenGuard)
   resendVerification(@CurrentUser() user: AuthenticatedUser) { return this.auth.sendVerification({ id: user.sub, email: user.email }); }
-  @Post('forgot-password') forgotPassword(@Body() body: RequestEmailDto) { return this.auth.requestPasswordReset(body.email); }
-  @Post('reset-password') resetPassword(@Body() body: ResetPasswordDto) { return this.auth.resetPassword(body.token, body.password); }
+  @Post('forgot-password') @Throttle({ default: { limit: 3, ttl: 60_000 } }) forgotPassword(@Body() body: RequestEmailDto) { return this.auth.requestPasswordReset(body.email); }
+  @Post('reset-password') @Throttle({ default: { limit: 5, ttl: 60_000 } }) resetPassword(@Body() body: ResetPasswordDto) { return this.auth.resetPassword(body.token, body.password); }
   @Get('me') @UseGuards(AccessTokenGuard)
   me(@CurrentUser() user: AuthenticatedUser) { return this.auth.profile(user.sub); }
 }
