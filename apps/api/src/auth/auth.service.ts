@@ -21,7 +21,7 @@ export class AuthService {
     });
     return { accessToken, refreshToken, expiresAt };
   }
-  private async createAuthToken(userId: string, purpose: 'EMAIL_VERIFICATION' | 'PASSWORD_RESET', ttlMs: number) {
+  private async createAuthToken(userId: string, purpose: 'EMAIL_VERIFICATION' | 'PASSWORD_RESET' | 'MFA_CHALLENGE', ttlMs: number) {
     const token = randomBytes(32).toString('base64url');
     await this.prisma.$transaction([
       this.prisma.authToken.updateMany({ where: { userId, purpose, usedAt: null }, data: { usedAt: new Date() } }),
@@ -95,7 +95,8 @@ export class AuthService {
     const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId: user.id, workspace: { status: 'ACTIVE' } },
       select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
     if (user.mfaEnabledAt) {
-      const mfaChallengeToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa_challenge' }, {
+      const challengeId = await this.createAuthToken(user.id, 'MFA_CHALLENGE', 5 * 60 * 1000);
+      const mfaChallengeToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa_challenge', jti: challengeId }, {
         secret: process.env.JWT_ACCESS_SECRET, expiresIn: '5m', issuer: 'hookd-api', audience: 'hookd-client',
       });
       return { mfaRequired: true, mfaChallengeToken };
@@ -163,13 +164,13 @@ export class AuthService {
     return { recoveryCodes, message: 'Save these recovery codes now. They will not be shown again.' };
   }
   async completeMfaLogin(challengeToken: string, code?: string, recoveryCode?: string) {
-    let payload: { sub: string; purpose: string };
+    let payload: { sub: string; purpose: string; jti: string };
     try {
-      payload = await this.jwt.verifyAsync<{ sub: string; purpose: string }>(challengeToken, {
+      payload = await this.jwt.verifyAsync<{ sub: string; purpose: string; jti: string }>(challengeToken, {
         secret: process.env.JWT_ACCESS_SECRET, issuer: 'hookd-api', audience: 'hookd-client',
       });
     } catch { throw new UnauthorizedException('MFA challenge is invalid or expired'); }
-    if (!payload.sub || payload.purpose !== 'mfa_challenge') throw new UnauthorizedException('MFA challenge is invalid or expired');
+    if (!payload.sub || !payload.jti || payload.purpose !== 'mfa_challenge') throw new UnauthorizedException('MFA challenge is invalid or expired');
     const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: {
       id: true, email: true, displayName: true, emailVerifiedAt: true, mfaSecretEncrypted: true, mfaEnabledAt: true, mfaLastUsedStep: true,
     } });
@@ -185,6 +186,10 @@ export class AuthService {
         OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: BigInt(step) } }] }, data: { mfaLastUsedStep: BigInt(step) } });
       if (claimed.count !== 1) throw new UnauthorizedException('Authenticator code has already been used');
     }
+    const challengeClaim = await this.prisma.authToken.updateMany({ where: {
+      tokenHash: hash(payload.jti), userId: user.id, purpose: 'MFA_CHALLENGE', usedAt: null, expiresAt: { gt: new Date() },
+    }, data: { usedAt: new Date() } });
+    if (challengeClaim.count !== 1) throw new UnauthorizedException('MFA challenge has already been used or expired');
     const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId: user.id, workspace: { status: 'ACTIVE' } },
       select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
     const session = await this.issueSession(user, true);
