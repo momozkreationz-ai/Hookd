@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException, UnauthorizedException
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createTotpUri, decryptTotpSecret, encryptTotpSecret, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, verifyTotp } from './mfa.crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
 import { RegisterDto } from './dto/register.dto';
@@ -88,10 +89,67 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user?.passwordHash || !(await argon2.verify(user.passwordHash, dto.password))) throw new UnauthorizedException('Invalid email or password');
+    if (user.mfaEnabledAt) {
+      const mfaChallengeToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa_challenge' }, {
+        secret: process.env.JWT_ACCESS_SECRET, expiresIn: '5m', issuer: 'hookd-api', audience: 'hookd-client',
+      });
+      return { mfaRequired: true, mfaChallengeToken };
+    }
     const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId: user.id, workspace: { status: 'ACTIVE' } },
       select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
     const session = await this.issueSession(user);
-    return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: Boolean(user.emailVerifiedAt) },
+    return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: Boolean(user.emailVerifiedAt), mfaEnabled: false },
+      workspaces: memberships.map(({ workspace, role }) => ({ ...workspace, role })), ...session };
+  }
+  async beginMfaSetup(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, mfaEnabledAt: true } });
+    if (!user) throw new UnauthorizedException();
+    if (user.mfaEnabledAt) throw new ConflictException('MFA is already enabled');
+    const secret = generateTotpSecret();
+    await this.prisma.user.update({ where: { id: userId }, data: { mfaSecretEncrypted: encryptTotpSecret(secret) } });
+    return { secret, otpauthUrl: createTotpUri(secret, user.email), algorithm: 'SHA1', digits: 6, periodSeconds: 30 };
+  }
+  async confirmMfaSetup(userId: string, code: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, mfaSecretEncrypted: true, mfaEnabledAt: true } });
+    if (!user?.mfaSecretEncrypted || user.mfaEnabledAt) throw new UnauthorizedException('MFA setup is not pending');
+    const secret = decryptTotpSecret(user.mfaSecretEncrypted);
+    const acceptedStep = verifyTotp(secret, code);
+    if (acceptedStep === null) throw new UnauthorizedException('Authenticator code is invalid or expired');
+    const recoveryCodes = generateRecoveryCodes(10);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { mfaEnabledAt: new Date(), mfaLastUsedStep: BigInt(acceptedStep) } });
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+      await tx.mfaRecoveryCode.createMany({ data: recoveryCodes.map((value) => ({ userId, codeHash: hashRecoveryCode(value) })) });
+    });
+    return { recoveryCodes, message: 'Save these recovery codes now. They will not be shown again.' };
+  }
+  async completeMfaLogin(challengeToken: string, code?: string, recoveryCode?: string) {
+    let payload: { sub: string; purpose: string };
+    try {
+      payload = await this.jwt.verifyAsync<{ sub: string; purpose: string }>(challengeToken, {
+        secret: process.env.JWT_ACCESS_SECRET, issuer: 'hookd-api', audience: 'hookd-client',
+      });
+    } catch { throw new UnauthorizedException('MFA challenge is invalid or expired'); }
+    if (!payload.sub || payload.purpose !== 'mfa_challenge') throw new UnauthorizedException('MFA challenge is invalid or expired');
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: {
+      id: true, email: true, displayName: true, emailVerifiedAt: true, mfaSecretEncrypted: true, mfaEnabledAt: true, mfaLastUsedStep: true,
+    } });
+    if (!user?.mfaEnabledAt || !user.mfaSecretEncrypted) throw new UnauthorizedException('MFA is not enabled for this account');
+    if (recoveryCode) {
+      const consumed = await this.prisma.mfaRecoveryCode.updateMany({ where: { userId: user.id, codeHash: hashRecoveryCode(recoveryCode), usedAt: null }, data: { usedAt: new Date() } });
+      if (consumed.count !== 1) throw new UnauthorizedException('Recovery code is invalid or has already been used');
+    } else {
+      if (!code) throw new UnauthorizedException('Authenticator code is required');
+      const step = verifyTotp(decryptTotpSecret(user.mfaSecretEncrypted), code, Date.now(), user.mfaLastUsedStep === null ? -1 : Number(user.mfaLastUsedStep));
+      if (step === null) throw new UnauthorizedException('Authenticator code is invalid, expired, or already used');
+      const claimed = await this.prisma.user.updateMany({ where: { id: user.id, mfaEnabledAt: { not: null },
+        OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: BigInt(step) } }] }, data: { mfaLastUsedStep: BigInt(step) } });
+      if (claimed.count !== 1) throw new UnauthorizedException('Authenticator code has already been used');
+    }
+    const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId: user.id, workspace: { status: 'ACTIVE' } },
+      select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
+    const session = await this.issueSession(user);
+    return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: Boolean(user.emailVerifiedAt), mfaEnabled: true },
       workspaces: memberships.map(({ workspace, role }) => ({ ...workspace, role })), ...session };
   }
   async refresh(refreshToken?: string) {
