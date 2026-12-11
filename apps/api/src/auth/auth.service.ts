@@ -14,8 +14,8 @@ export class AuthService {
   private async issueSession(user: { id: string; email: string }) {
     const refreshToken = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + REFRESH_TTL_MS);
-    await this.prisma.userSession.create({ data: { userId: user.id, refreshTokenHash: hash(refreshToken), expiresAt } });
-    const accessToken = await this.jwt.signAsync({ sub: user.id, email: user.email }, {
+    const session = await this.prisma.userSession.create({ data: { userId: user.id, refreshTokenHash: hash(refreshToken), expiresAt } });
+    const accessToken = await this.jwt.signAsync({ sub: user.id, email: user.email, sid: session.id }, {
       secret: process.env.JWT_ACCESS_SECRET, expiresIn: '15m', issuer: 'hookd-api', audience: 'hookd-client',
     });
     return { accessToken, refreshToken, expiresAt };
@@ -104,7 +104,7 @@ export class AuthService {
     const rotated = await this.prisma.userSession.updateMany({ where: { id: session.id, revokedAt: null, refreshTokenHash: tokenHash, expiresAt: { gt: new Date() } },
       data: { refreshTokenHash: hash(nextToken), expiresAt, lastUsedAt: new Date() } });
     if (rotated.count !== 1) throw new UnauthorizedException('Refresh session has already been used');
-    const accessToken = await this.jwt.signAsync({ sub: session.user.id, email: session.user.email }, {
+    const accessToken = await this.jwt.signAsync({ sub: session.user.id, email: session.user.email, sid: session.id }, {
       secret: process.env.JWT_ACCESS_SECRET, expiresIn: '15m', issuer: 'hookd-api', audience: 'hookd-client',
     });
     return { accessToken, refreshToken: nextToken, expiresAt };
