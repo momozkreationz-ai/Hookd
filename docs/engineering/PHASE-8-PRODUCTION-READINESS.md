@@ -22,8 +22,13 @@ Phase 8 must strengthen and test these foundations rather than replace them unne
 
 ## Workstreams
 
-### 8.1 Security and release audit
+### 8.1 Security and release audit — highest-priority release gate
+- Treat account takeover prevention, session safety, and connected-account protection as launch-blocking security requirements.
 - Review authentication/session lifecycle, authorization boundaries, workspace isolation, OAuth token protection, webhook verification, upload authorization, CORS, CSRF exposure, rate limiting, and sensitive logging.
+- Require trusted-origin validation on browser endpoints that create, rotate, or revoke authentication cookies; test login-CSRF and cross-site session-refresh/logout attempts.
+- Apply stricter rate limits to login, registration, email verification, and password-reset endpoints; assess distributed credential-stuffing protections.
+- Assess MFA/passkey support, especially for workspace owners and administrators, before open public signup.
+- Define and test how logout, password changes, account recovery, and administrator actions revoke active sessions and already-issued access tokens.
 - Audit production environment variables and fail-fast validation; ensure examples contain placeholders only.
 - Review container user privileges, exposed ports, persistent volumes, image versions, and secret handling.
 - Run dependency and secret scanning in CI; document findings, severity, remediation, and accepted residual risks.
@@ -74,6 +79,9 @@ Phase 8 must strengthen and test these foundations rather than replace them unne
 Phase 8 is complete only when all applicable gates below have evidence attached to the phase PR:
 
 1. Security review completed; critical/high findings fixed or explicitly blocked from release with an owner-approved mitigation.
+   - Authentication hardening added on the Phase 8 branch: trusted-origin checks for register/login/refresh/logout; targeted throttles for login, registration, email verification, and password recovery; regression tests for trusted, untrusted, malformed, and absent Origin headers.
+   - Existing controls observed in code review: Argon2id password hashing; hashed refresh/auth tokens at rest; refresh-token rotation; password-reset revocation of refresh sessions; short-lived 15-minute access JWTs; AES-256-GCM encryption for stored YouTube OAuth credentials; one-time, expiring OAuth state.
+   - Outstanding security evidence: validate session invalidation semantics for already-issued access JWTs; complete MFA assessment/decision; verify CSRF/origin behavior in browser-level tests; review all authorization/workspace boundaries and upload ownership paths. These are not yet signed off.
 2. API, web, extension, worker, and deployment workflows pass on the final PR head.
 3. End-to-end tests cover the primary creator journey, workspace isolation, and subscription entitlements.
 4. Database migrations apply to a clean database and backup/restore is verified on a disposable target.
@@ -97,10 +105,14 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 - The deployment CI validates shell syntax, Compose configuration, and image builds, but does not yet exercise backup/restore or full service startup.
 - The self-hosted runbook documents local PostgreSQL dumps and off-VM copy expectations; automated off-site backup is not yet established.
 - The existing CI API tests are phase-specific Node tests; broad browser-level end-to-end coverage remains to be added.
+- Initial authentication review found cookie-setting routes did not independently validate browser request origins. Phase 8 now checks configured trusted origins on register/login/refresh/logout and applies tighter route-specific throttles to sensitive authentication actions. Regression tests have been added; final-head CI must validate them.
+- The auth review confirms Argon2id password hashing, hashed refresh/auth tokens, rotating refresh sessions, password-reset session revocation, 15-minute access JWTs, one-time OAuth state, and AES-256-GCM encryption of YouTube OAuth credentials. These are useful existing controls, not a substitute for a full security assessment.
+- MFA is not currently evidenced in the authentication flow. Its release requirement must be decided and implemented or explicitly risk-accepted before open public signup. Access JWTs are currently stateless and can remain valid until their 15-minute expiry after refresh-session revocation; immediate revocation behavior needs explicit design and tests.
 
 ## Progress log
 
 - 2026-12-10: Phase 7 merged to `develop` as `133fc55702b6f3895c96e048f5f0c76ab9aa00aa`.
 - 2026-12-10: Phase 8 branch created from the completed `develop` head. Initial readiness inventory recorded.
 - 2026-12-10: 8A hardening started. API, worker, and web production images now explicitly run as the unprivileged `node` user; API/web runtime files are owned by that user. Production API, worker, and web Compose services disable privilege escalation. Repository CI now enforces non-root runtime configuration with a regression check.
-- 2026-12-10: API readiness now checks PostgreSQL and Redis; Redis probing has a two-second bound. Added tests for healthy dependencies, independent liveness, sanitized database/Redis failures, and HTTP 503 readiness behavior. Latest CI for the readiness change is running; do not treat the tests as validated until the final head's workflows pass.
+- 2026-12-10: API readiness now checks PostgreSQL and Redis; Redis probing has a two-second bound. Added tests for healthy dependencies, independent liveness, sanitized database/Redis failures, and HTTP 503 readiness behavior.
+- 2026-12-11: Authentication security review started. Added trusted-origin enforcement to register/login/refresh/logout and route-specific throttling for login, registration, email verification, and password recovery. Added Node regression tests for allowed, disallowed, malformed, and missing Origin headers. Follow-up items include MFA decision, access-token revocation semantics, and browser-level CSRF verification.
