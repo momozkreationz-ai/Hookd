@@ -104,5 +104,11 @@ export function generateRecoveryCodes(count = 10): string[] {
 }
 
 export function hashRecoveryCode(code: string): string {
-  return createHmac('sha256', process.env.MFA_RECOVERY_PEPPER || encryptionKey()).update(code.trim().toUpperCase()).digest('hex');
+  const configured = process.env.MFA_RECOVERY_PEPPER;
+  if (!configured) throw new Error('MFA_RECOVERY_PEPPER is required before enabling MFA recovery codes');
+  const pepper = Buffer.from(configured, 'base64');
+  if (pepper.length !== 32 || pepper.toString('base64').replace(/=+$/, '') !== configured.replace(/=+$/, '')) {
+    throw new Error('MFA_RECOVERY_PEPPER must be a base64-encoded 32-byte key');
+  }
+  return createHmac('sha256', pepper).update(code.trim().toUpperCase()).digest('hex');
 }
