@@ -12,10 +12,10 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 @Injectable()
 export class AuthService {
   constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService, private readonly email: EmailService) {}
-  private async issueSession(user: { id: string; email: string }) {
+  private async issueSession(user: { id: string; email: string }, mfaVerified = false) {
     const refreshToken = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + REFRESH_TTL_MS);
-    const session = await this.prisma.userSession.create({ data: { userId: user.id, refreshTokenHash: hash(refreshToken), expiresAt } });
+    const session = await this.prisma.userSession.create({ data: { userId: user.id, refreshTokenHash: hash(refreshToken), expiresAt, mfaVerifiedAt: mfaVerified ? new Date() : null } });
     const accessToken = await this.jwt.signAsync({ sub: user.id, email: user.email, sid: session.id }, {
       secret: process.env.JWT_ACCESS_SECRET, expiresIn: '15m', issuer: 'hookd-api', audience: 'hookd-client',
     });
@@ -142,7 +142,7 @@ export class AuthService {
     await this.prisma.user.update({ where: { id: userId }, data: { mfaSecretEncrypted: encryptTotpSecret(secret) } });
     return { secret, otpauthUrl: createTotpUri(secret, user.email), algorithm: 'SHA1', digits: 6, periodSeconds: 30 };
   }
-  async confirmMfaSetup(userId: string, code: string) {
+  async confirmMfaSetup(userId: string, code: string, sessionId?: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, mfaSecretEncrypted: true, mfaEnabledAt: true } });
     if (!user?.mfaSecretEncrypted || user.mfaEnabledAt) throw new UnauthorizedException('MFA setup is not pending');
     const secret = decryptTotpSecret(user.mfaSecretEncrypted);
@@ -153,6 +153,12 @@ export class AuthService {
       await tx.user.update({ where: { id: userId }, data: { mfaEnabledAt: new Date(), mfaLastUsedStep: BigInt(acceptedStep) } });
       await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
       await tx.mfaRecoveryCode.createMany({ data: recoveryCodes.map((value) => ({ userId, codeHash: hashRecoveryCode(value) })) });
+      if (sessionId) {
+        const now = new Date();
+        const marked = await tx.userSession.updateMany({ where: { id: sessionId, userId, revokedAt: null }, data: { mfaVerifiedAt: now } });
+        if (marked.count !== 1) throw new UnauthorizedException('Current session is no longer active');
+        await tx.userSession.updateMany({ where: { userId, id: { not: sessionId }, revokedAt: null }, data: { revokedAt: now } });
+      }
     });
     return { recoveryCodes, message: 'Save these recovery codes now. They will not be shown again.' };
   }
@@ -190,6 +196,12 @@ export class AuthService {
     const tokenHash = hash(refreshToken);
     const session = await this.prisma.userSession.findUnique({ where: { refreshTokenHash: tokenHash }, include: { user: true } });
     if (!session || session.revokedAt || session.expiresAt <= new Date()) throw new UnauthorizedException('Refresh session is invalid or expired');
+    const privilegedMembership = await this.prisma.workspaceMembership.findFirst({ where: { userId: session.userId,
+      role: { in: ['OWNER', 'ADMIN'] }, workspace: { status: 'ACTIVE' } }, select: { id: true } });
+    if ((session.user.mfaEnabledAt && !session.mfaVerifiedAt) || (privilegedMembership && !session.user.mfaEnabledAt)) {
+      await this.prisma.userSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      throw new UnauthorizedException('MFA is required. Sign in again to complete setup or verification.');
+    }
     const nextToken = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + REFRESH_TTL_MS);
     const rotated = await this.prisma.userSession.updateMany({ where: { id: session.id, revokedAt: null, refreshTokenHash: tokenHash, expiresAt: { gt: new Date() } },
