@@ -116,3 +116,78 @@ test("login displays a safe message when the server rejects a browser request", 
   await expect(page.getByText("Untrusted request origin")).toBeVisible();
   await expect(page.getByRole("heading", { name: /make your next move/i })).toBeVisible();
 });
+
+
+test("switching workspaces loads only the selected workspace intelligence", async ({ page }) => {
+  await mockUnauthenticated(page);
+  await page.route("**/api/auth/login", route =>
+    route.fulfill({ json: { accessToken: "test-access-token" } })
+  );
+  await page.route("**/api/auth/me", route =>
+    route.fulfill({ json: { id: "user-1", email: "creator@example.com", displayName: "Creator", mfaEnabled: true } })
+  );
+  await page.route("**/api/workspaces", route =>
+    route.fulfill({ json: [
+      { id: "workspace-1", name: "Personal Studio", slug: "personal", role: "OWNER" },
+      { id: "workspace-2", name: "Agency Studio", slug: "agency", role: "ADMIN" },
+    ] })
+  );
+  const requestedWorkspaceIds: string[] = [];
+  await page.route("**/api/intelligence/workspaces/*/overview", async route => {
+    const match = route.request().url().match(/workspaces\/([^/]+)\/overview/);
+    const id = match?.[1] || "";
+    requestedWorkspaceIds.push(id);
+    await route.fulfill({ json: {
+      channel: { title: id === "workspace-1" ? "Personal channel" : "Agency channel" },
+      sampleSize: 0, totalTrackedViews: 0, averageViewsPerVideo: 0, videosPublishedLast30Days: 0, topPerformers: [],
+    } });
+  });
+  await page.route("**/api/dashboard/workspaces/*/saved", route => route.fulfill({ json: [] }));
+
+  await page.goto("/");
+  await page.getByLabel("Email address").fill("creator@example.com");
+  await page.getByLabel("Password").fill("Correct-Horse-Battery-42!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Personal channel" })).toBeVisible();
+
+  await page.getByRole("combobox").selectOption("workspace-2");
+  await expect(page.getByRole("heading", { name: "Agency channel" })).toBeVisible();
+  expect(requestedWorkspaceIds).toContain("workspace-1");
+  expect(requestedWorkspaceIds).toContain("workspace-2");
+});
+
+test("billing keeps paid checkout disabled and reports that payment collection is off", async ({ page }) => {
+  await mockUnauthenticated(page);
+  await mockWorkspaceAfterLogin(page);
+  await page.route("**/api/auth/login", route =>
+    route.fulfill({ json: { accessToken: "test-access-token" } })
+  );
+  await page.route("**/api/billing/workspaces/workspace-1", route =>
+    route.fulfill({ json: {
+      subscription: { status: "ACTIVE", plan: { code: "free", name: "Free" } },
+      paymentCollectionEnabled: false,
+      plans: [
+        { code: "free", name: "Free", description: "No-cost workspace", priceMinor: "0", currency: null, interval: "MONTHLY", features: { dashboard: true }, limits: {} },
+        { code: "creator", name: "Creator", description: "Individual creators", priceMinor: null, currency: null, interval: "MONTHLY", features: { dashboard: true }, limits: {} },
+        { code: "agency", name: "Agency", description: "Teams", priceMinor: null, currency: null, interval: "MONTHLY", features: { dashboard: true }, limits: {} },
+      ],
+    } })
+  );
+  await page.route("**/api/billing/workspaces/workspace-1/usage", route => route.fulfill({ json: { usage: [] } }));
+  await page.route("**/api/billing/workspaces/workspace-1/onboarding", route =>
+    route.fulfill({ json: { steps: [], completedAt: null } })
+  );
+  await page.route("**/api/billing/workspaces/workspace-1/notifications", route => route.fulfill({ json: [] }));
+
+  await page.goto("/");
+  await page.getByLabel("Email address").fill("creator@example.com");
+  await page.getByLabel("Password").fill("Correct-Horse-Battery-42!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Billing" }).click();
+
+  await expect(page.getByText("Payment collection", { exact: true })).toBeVisible();
+  await expect(page.getByText("Disabled", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Coming later" })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Coming later" }).first()).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Activate free plan" })).toBeEnabled();
+});
