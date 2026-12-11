@@ -1,0 +1,1 @@
+ALTER TYPE "AuthTokenPurpose" ADD VALUE 'MFA_SETUP';
