@@ -10,6 +10,7 @@ import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ConfirmMfaDto } from './dto/confirm-mfa.dto';
 import { MfaChallengeDto } from './dto/mfa-challenge.dto';
 import { MfaSetupChallengeDto } from './dto/mfa-setup-challenge.dto';
+import { MfaSetupConfirmationDto } from './dto/mfa-setup-confirmation.dto';
 import { AccessTokenGuard } from './access-token.guard';
 import { CurrentUser, AuthenticatedUser } from './current-user.decorator';
 const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/api/v1/auth', ...(expires ? { expires } : {}) });
@@ -64,7 +65,7 @@ export class AuthController {
   beginRequiredMfaSetup(@Body() body: MfaSetupChallengeDto) { return this.auth.beginRequiredMfaSetup(body.setupToken); }
 
   @Post('mfa/confirm-required') @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  async confirmRequiredMfaSetup(@Body() body: MfaSetupChallengeDto & ConfirmMfaDto, @Res({ passthrough: true }) response: Response) {
+  async confirmRequiredMfaSetup(@Body() body: MfaSetupConfirmationDto, @Res({ passthrough: true }) response: Response) {
     const result = await this.auth.completeRequiredMfaSetup(body.setupToken, body.code);
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
