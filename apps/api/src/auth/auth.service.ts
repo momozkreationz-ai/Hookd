@@ -130,7 +130,7 @@ export class AuthService {
     if (!user) throw new UnauthorizedException();
     const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId, workspace: { status: 'ACTIVE' } },
       select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
-    const session = await this.issueSession(user);
+    const session = await this.issueSession(user, true);
     return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: Boolean(user.emailVerifiedAt), mfaEnabled: true },
       workspaces: memberships.map(({ workspace, role }) => ({ ...workspace, role })), recoveryCodes: setup.recoveryCodes, ...session };
   }
