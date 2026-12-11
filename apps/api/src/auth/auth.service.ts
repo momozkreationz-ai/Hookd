@@ -187,7 +187,7 @@ export class AuthService {
     }
     const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId: user.id, workspace: { status: 'ACTIVE' } },
       select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
-    const session = await this.issueSession(user);
+    const session = await this.issueSession(user, true);
     return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: Boolean(user.emailVerifiedAt), mfaEnabled: true },
       workspaces: memberships.map(({ workspace, role }) => ({ ...workspace, role })), ...session };
   }
