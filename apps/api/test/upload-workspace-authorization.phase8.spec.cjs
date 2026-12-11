@@ -82,3 +82,25 @@ test('upload listing requires fresh membership before reading workspace analyses
   assert.equal(f.getMembershipLookups(), 1);
   assert.deepEqual(f.queriedAnalysisWhere[0], { workspaceId: 'workspace-a' });
 });
+
+test('removed members cannot use any upload, read, feedback, outcome or cancellation operation', async () => {
+  const f = fixture({ active: false });
+  const deniedOperations = [
+    () => f.service.createDraft('removed-user', 'workspace-a', {}),
+    () => f.service.createMultipartUpload('removed-user', 'workspace-a', 'analysis-a'),
+    () => f.service.createMultipartPartUrls('removed-user', 'workspace-a', 'analysis-a', { partNumbers: [1] }),
+    () => f.service.createUploadUrl('removed-user', 'workspace-a', 'analysis-a'),
+    () => f.service.completeUpload('removed-user', 'workspace-a', 'analysis-a'),
+    () => f.service.list('removed-user', 'workspace-a'),
+    () => f.service.get('removed-user', 'workspace-a', 'analysis-a'),
+    () => f.service.submitFindingFeedback('removed-user', 'workspace-a', 'analysis-a', 'finding-a', {}),
+    () => f.service.recordPublishedOutcome('removed-user', 'workspace-a', 'analysis-a', {}),
+    () => f.service.cancel('removed-user', 'workspace-a', 'analysis-a'),
+  ];
+
+  for (const operation of deniedOperations) {
+    await assert.rejects(operation, expectStatus(404));
+  }
+  assert.equal(f.getMembershipLookups(), deniedOperations.length);
+  assert.equal(f.queriedAnalysisWhere.length, 0, 'no upload record or private asset may be accessed after membership denial');
+});
