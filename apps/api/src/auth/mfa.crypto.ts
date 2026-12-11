@@ -62,7 +62,9 @@ export function encryptTotpSecret(secret: string): string {
 export function decryptTotpSecret(envelope: string): string {
   const parts = envelope.split('.');
   if (parts.length !== 3) throw new Error('Invalid encrypted MFA secret');
-  const [nonce, tag, ciphertext] = parts.map((part) => Buffer.from(part, 'base64url'));
+  const nonce = Buffer.from(parts[0]!, 'base64url');
+  const tag = Buffer.from(parts[1]!, 'base64url');
+  const ciphertext = Buffer.from(parts[2]!, 'base64url');
   if (nonce.length !== 12 || tag.length !== 16 || ciphertext.length < 1) throw new Error('Invalid encrypted MFA secret');
   const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), nonce);
   decipher.setAuthTag(tag);
@@ -74,9 +76,9 @@ export function totpAt(secret: string, timestampMs = Date.now()): { code: string
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(step));
   const digest = createHmac('sha1', decodeBase32(secret)).update(counter).digest();
-  const offset = digest[digest.length - 1] & 0x0f;
-  const binary = ((digest[offset] & 0x7f) << 24) | ((digest[offset + 1] & 0xff) << 16)
-    | ((digest[offset + 2] & 0xff) << 8) | (digest[offset + 3] & 0xff);
+  const offset = (digest[digest.length - 1] ?? 0) & 0x0f;
+  const binary = (((digest[offset] ?? 0) & 0x7f) << 24) | (((digest[offset + 1] ?? 0) & 0xff) << 16)
+    | (((digest[offset + 2] ?? 0) & 0xff) << 8) | ((digest[offset + 3] ?? 0) & 0xff);
   return { code: String(binary % (10 ** DIGITS)).padStart(DIGITS, '0'), step };
 }
 
