@@ -189,5 +189,5 @@ test("billing keeps paid checkout disabled and reports that payment collection i
   await expect(page.getByText("Disabled", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Coming later" })).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Coming later" }).first()).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Activate free plan" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Current plan" })).toBeDisabled();
 });
