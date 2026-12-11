@@ -83,7 +83,7 @@ jobs:
           psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.phase8_backup_probe (id integer PRIMARY KEY, marker text NOT NULL)"
           psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "TRUNCATE public.phase8_backup_probe"
           psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "INSERT INTO public.phase8_backup_probe (id, marker) VALUES (1, 'hookd-backup-restore-ok'), (2, 'second-row')"
-          docker exec "$pg_container" pg_dump --format=custom --no-owner --file=/tmp/hookd-phase8-backup.dump hookd_test
+          docker exec "$pg_container" pg_dump -U hookd --format=custom --no-owner --file=/tmp/hookd-phase8-backup.dump hookd_test
           docker cp "$pg_container:/tmp/hookd-phase8-backup.dump" "$dump_file"
           test -s "$dump_file"
           createdb "$restore_db"
