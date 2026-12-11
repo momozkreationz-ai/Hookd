@@ -79,7 +79,7 @@ export class AuthController {
   @Post('mfa/confirm') @UseGuards(AccessTokenGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   confirmMfaSetup(@CurrentUser() user: AuthenticatedUser, @Body() body: ConfirmMfaDto) {
-    return this.auth.confirmMfaSetup(user.sub, body.code);
+    return this.auth.confirmMfaSetup(user.sub, body.code, user.sid);
   }
 
   @Post('mfa/verify') @Throttle({ default: { limit: 5, ttl: 60_000 } })
