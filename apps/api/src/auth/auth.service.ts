@@ -81,25 +81,58 @@ export class AuthService {
       await tx.auditLog.create({ data: { workspaceId: workspace.id, actorUserId: created.id, action: 'workspace.created', resource: 'workspace', resourceId: workspace.id } });
       return { id: created.id, email: created.email, displayName: created.displayName, workspaces: [{ id: workspace.id, name: workspace.name, slug: workspace.slug, role: 'OWNER' }] };
     });
-    const session = await this.issueSession(user);
     await this.sendVerification(user);
-    return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: false }, workspaces: user.workspaces, ...session };
+    const mfaSetupToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa_setup' }, {
+      secret: process.env.JWT_ACCESS_SECRET, expiresIn: '10m', issuer: 'hookd-api', audience: 'hookd-client',
+    });
+    return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: false },
+      workspaces: user.workspaces, mfaSetupRequired: true, mfaSetupToken };
   }
   async login(dto: LoginDto) {
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user?.passwordHash || !(await argon2.verify(user.passwordHash, dto.password))) throw new UnauthorizedException('Invalid email or password');
+    const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId: user.id, workspace: { status: 'ACTIVE' } },
+      select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
     if (user.mfaEnabledAt) {
       const mfaChallengeToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa_challenge' }, {
         secret: process.env.JWT_ACCESS_SECRET, expiresIn: '5m', issuer: 'hookd-api', audience: 'hookd-client',
       });
       return { mfaRequired: true, mfaChallengeToken };
     }
-    const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId: user.id, workspace: { status: 'ACTIVE' } },
-      select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
+    if (memberships.some(({ role }) => role === 'OWNER' || role === 'ADMIN')) {
+      const mfaSetupToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa_setup' }, {
+        secret: process.env.JWT_ACCESS_SECRET, expiresIn: '10m', issuer: 'hookd-api', audience: 'hookd-client',
+      });
+      return { mfaSetupRequired: true, mfaSetupToken };
+    }
     const session = await this.issueSession(user);
     return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: Boolean(user.emailVerifiedAt), mfaEnabled: false },
       workspaces: memberships.map(({ workspace, role }) => ({ ...workspace, role })), ...session };
+  }
+  private async verifyMfaSetupToken(token: string): Promise<string> {
+    try {
+      const payload = await this.jwt.verifyAsync<{ sub: string; purpose: string }>(token, {
+        secret: process.env.JWT_ACCESS_SECRET, issuer: 'hookd-api', audience: 'hookd-client',
+      });
+      if (payload.sub && payload.purpose === 'mfa_setup') return payload.sub;
+    } catch { /* normalized below */ }
+    throw new UnauthorizedException('MFA setup challenge is invalid or expired');
+  }
+  async beginRequiredMfaSetup(token: string) {
+    const userId = await this.verifyMfaSetupToken(token);
+    return this.beginMfaSetup(userId);
+  }
+  async completeRequiredMfaSetup(token: string, code: string) {
+    const userId = await this.verifyMfaSetupToken(token);
+    const setup = await this.confirmMfaSetup(userId, code);
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, displayName: true, emailVerifiedAt: true } });
+    if (!user) throw new UnauthorizedException();
+    const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId, workspace: { status: 'ACTIVE' } },
+      select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
+    const session = await this.issueSession(user);
+    return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: Boolean(user.emailVerifiedAt), mfaEnabled: true },
+      workspaces: memberships.map(({ workspace, role }) => ({ ...workspace, role })), recoveryCodes: setup.recoveryCodes, ...session };
   }
   async beginMfaSetup(userId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, mfaEnabledAt: true } });
