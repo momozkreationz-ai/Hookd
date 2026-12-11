@@ -22,6 +22,7 @@ enum AuthTokenPurpose {
   EMAIL_VERIFICATION
   PASSWORD_RESET
   MFA_CHALLENGE
+  MFA_SETUP
 }
 
 model User {
