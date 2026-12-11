@@ -115,6 +115,7 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 
 ## Progress log
 
+- 2026-12-11: Began 8B recovery validation by hardening the production PostgreSQL backup script: dumps are written privately to a temporary file, rejected if empty or invalid, atomically published only after `pg_restore --list` validation, and accompanied by a SHA-256 checksum. Retention runs only after a verified backup exists; both dump and checksum remain local until an operator copies them off-host. CI validation is pending.
 - 2026-12-11: Security review found that MFA proof consumption (recovery code or TOTP step) and login-challenge consumption were separate database writes. They now execute in one Prisma transaction so a failed/replayed challenge cannot burn a valid recovery code or TOTP step. Added a regression test for rollback when a challenge has already been used. Final-head CI validation is pending.
 - 2026-12-11: Added an isolated PostgreSQL backup/restore verification to API CI. It creates a custom-format dump from the disposable CI database, restores it into a separately named disposable database, and verifies restored rows; cleanup drops only that restore-test database. This is an initial recovery test, not production backup certification.
 - 2026-12-10: Phase 7 merged to `develop` as `133fc55702b6f3895c96e048f5f0c76ab9aa00aa`.
