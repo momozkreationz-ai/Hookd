@@ -63,23 +63,28 @@ jobs:
           PGPASSWORD: hookd_test_password
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
           export PGHOST=localhost
           export PGPORT=5432
           export PGUSER=hookd
           backup_database_url="postgresql://hookd:hookd_test_password@localhost:5432/hookd_test"
           restore_db=hookd_restore_verification
           dump_file="$RUNNER_TEMP/hookd-phase8-backup.dump"
+          pg_container="$(docker ps --quiet --filter ancestor=pgvector/pgvector:pg16 | head -n 1)"
+          if [ -z "$pg_container" ]; then
+            echo "PostgreSQL 16 service container was not found." >&2
+            exit 1
+          fi
           cleanup() {
             dropdb --if-exists "$restore_db" || true
+            docker exec "$pg_container" rm -f /tmp/hookd-phase8-backup.dump || true
             rm -f "$dump_file"
           }
           trap cleanup EXIT
           psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.phase8_backup_probe (id integer PRIMARY KEY, marker text NOT NULL)"
           psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "TRUNCATE public.phase8_backup_probe"
           psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "INSERT INTO public.phase8_backup_probe (id, marker) VALUES (1, 'hookd-backup-restore-ok'), (2, 'second-row')"
-          pg_dump --format=custom --no-owner --file="$dump_file" "$backup_database_url"
+          docker exec "$pg_container" pg_dump --format=custom --no-owner --file=/tmp/hookd-phase8-backup.dump hookd_test
+          docker cp "$pg_container:/tmp/hookd-phase8-backup.dump" "$dump_file"
           test -s "$dump_file"
           createdb "$restore_db"
           pg_restore --exit-on-error --no-owner --dbname="$restore_db" "$dump_file"
