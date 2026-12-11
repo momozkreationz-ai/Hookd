@@ -1,3 +1,6 @@
+// Deterministic test-only key: production must supply its own secret via deployment configuration.
+process.env.MFA_RECOVERY_PEPPER ??= Buffer.alloc(32, 7).toString('base64');
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const argon2 = require('argon2');
