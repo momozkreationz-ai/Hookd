@@ -175,21 +175,47 @@ export class AuthService {
       id: true, email: true, displayName: true, emailVerifiedAt: true, mfaSecretEncrypted: true, mfaEnabledAt: true, mfaLastUsedStep: true,
     } });
     if (!user?.mfaEnabledAt || !user.mfaSecretEncrypted) throw new UnauthorizedException('MFA is not enabled for this account');
-    if (recoveryCode) {
-      const consumed = await this.prisma.mfaRecoveryCode.updateMany({ where: { userId: user.id, codeHash: hashRecoveryCode(recoveryCode), usedAt: null }, data: { usedAt: new Date() } });
-      if (consumed.count !== 1) throw new UnauthorizedException('Recovery code is invalid or has already been used');
-    } else {
-      if (!code) throw new UnauthorizedException('Authenticator code is required');
-      const step = verifyTotp(decryptTotpSecret(user.mfaSecretEncrypted), code, Date.now(), user.mfaLastUsedStep === null ? -1 : Number(user.mfaLastUsedStep));
-      if (step === null) throw new UnauthorizedException('Authenticator code is invalid, expired, or already used');
-      const claimed = await this.prisma.user.updateMany({ where: { id: user.id, mfaEnabledAt: { not: null },
-        OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: BigInt(step) } }] }, data: { mfaLastUsedStep: BigInt(step) } });
-      if (claimed.count !== 1) throw new UnauthorizedException('Authenticator code has already been used');
-    }
-    const challengeClaim = await this.prisma.authToken.updateMany({ where: {
-      tokenHash: hash(payload.jti), userId: user.id, purpose: 'MFA_CHALLENGE', usedAt: null, expiresAt: { gt: new Date() },
-    }, data: { usedAt: new Date() } });
-    if (challengeClaim.count !== 1) throw new UnauthorizedException('MFA challenge has already been used or expired');
+    await this.prisma.$transaction(async (tx) => {
+      if (recoveryCode) {
+        const consumed = await tx.mfaRecoveryCode.updateMany({
+          where: { userId: user.id, codeHash: hashRecoveryCode(recoveryCode), usedAt: null },
+          data: { usedAt: new Date() },
+        });
+        if (consumed.count !== 1) throw new UnauthorizedException('Recovery code is invalid or has already been used');
+      } else {
+        if (!code) throw new UnauthorizedException('Authenticator code is required');
+        const step = verifyTotp(
+          decryptTotpSecret(user.mfaSecretEncrypted!),
+          code,
+          Date.now(),
+          user.mfaLastUsedStep === null ? -1 : Number(user.mfaLastUsedStep),
+        );
+        if (step === null) throw new UnauthorizedException('Authenticator code is invalid, expired, or already used');
+        const claimed = await tx.user.updateMany({
+          where: {
+            id: user.id,
+            mfaEnabledAt: { not: null },
+            OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: BigInt(step) } }],
+          },
+          data: { mfaLastUsedStep: BigInt(step) },
+        });
+        if (claimed.count !== 1) throw new UnauthorizedException('Authenticator code has already been used');
+      }
+
+      // Claim the challenge in the same transaction as the MFA proof. A failed
+      // or replayed challenge must not burn a recovery code or TOTP step.
+      const challengeClaim = await tx.authToken.updateMany({
+        where: {
+          tokenHash: hash(payload.jti),
+          userId: user.id,
+          purpose: 'MFA_CHALLENGE',
+          usedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        data: { usedAt: new Date() },
+      });
+      if (challengeClaim.count !== 1) throw new UnauthorizedException('MFA challenge has already been used or expired');
+    });
     const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId: user.id, workspace: { status: 'ACTIVE' } },
       select: { role: true, workspace: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
     const session = await this.issueSession(user, true);
