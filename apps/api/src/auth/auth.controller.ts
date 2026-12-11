@@ -7,6 +7,8 @@ import { LoginDto } from './dto/login.dto';
 import { RequestEmailDto } from './dto/request-email.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
+import { ConfirmMfaDto } from './dto/confirm-mfa.dto';
+import { MfaChallengeDto } from './dto/mfa-challenge.dto';
 import { AccessTokenGuard } from './access-token.guard';
 import { CurrentUser, AuthenticatedUser } from './current-user.decorator';
 const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/api/v1/auth', ...(expires ? { expires } : {}) });
@@ -51,6 +53,26 @@ export class AuthController {
   async login(@Body() dto: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     this.assertTrustedOrigin(request);
     const result = await this.auth.login(dto);
+    if (result.mfaRequired) return result;
+    response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
+    const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
+    return safe;
+  }
+  @Post('mfa/setup') @UseGuards(AccessTokenGuard)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  beginMfaSetup(@CurrentUser() user: AuthenticatedUser) { return this.auth.beginMfaSetup(user.sub); }
+
+  @Post('mfa/confirm') @UseGuards(AccessTokenGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  confirmMfaSetup(@CurrentUser() user: AuthenticatedUser, @Body() body: ConfirmMfaDto) {
+    return this.auth.confirmMfaSetup(user.sub, body.code);
+  }
+
+  @Post('mfa/verify') @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async verifyMfa(@Body() body: MfaChallengeDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    this.assertTrustedOrigin(request);
+    if (body.code && body.recoveryCode) throw new ForbiddenException('Use either an authenticator code or a recovery code');
+    const result = await this.auth.completeMfaLogin(body.challengeToken, body.code, body.recoveryCode);
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
     return safe;
