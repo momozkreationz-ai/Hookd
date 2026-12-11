@@ -42,6 +42,10 @@ export class AccessTokenGuard implements CanActivate {
     });
     if (!activeSession) throw new UnauthorizedException('Session is no longer active');
     if (activeSession.user.mfaEnabledAt && !activeSession.mfaVerifiedAt) throw new UnauthorizedException('This session must complete MFA again');
+    const privilegedMembership = await this.prisma.workspaceMembership.findFirst({ where: {
+      userId: payload.sub, role: { in: ['OWNER', 'ADMIN'] }, workspace: { status: 'ACTIVE' },
+    }, select: { id: true } });
+    if (privilegedMembership && !activeSession.user.mfaEnabledAt) throw new UnauthorizedException('MFA enrollment is required for workspace owners and administrators');
 
     request.user = { sub: payload.sub, email: payload.email, sid: payload.sid };
     return true;
