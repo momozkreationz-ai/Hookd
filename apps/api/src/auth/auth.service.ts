@@ -21,7 +21,7 @@ export class AuthService {
     });
     return { accessToken, refreshToken, expiresAt };
   }
-  private async createAuthToken(userId: string, purpose: 'EMAIL_VERIFICATION' | 'PASSWORD_RESET' | 'MFA_CHALLENGE', ttlMs: number) {
+  private async createAuthToken(userId: string, purpose: 'EMAIL_VERIFICATION' | 'PASSWORD_RESET' | 'MFA_CHALLENGE' | 'MFA_SETUP', ttlMs: number) {
     const token = randomBytes(32).toString('base64url');
     await this.prisma.$transaction([
       this.prisma.authToken.updateMany({ where: { userId, purpose, usedAt: null }, data: { usedAt: new Date() } }),
@@ -82,9 +82,7 @@ export class AuthService {
       return { id: created.id, email: created.email, displayName: created.displayName, workspaces: [{ id: workspace.id, name: workspace.name, slug: workspace.slug, role: 'OWNER' }] };
     });
     await this.sendVerification(user);
-    const mfaSetupToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa_setup' }, {
-      secret: process.env.JWT_ACCESS_SECRET, expiresIn: '10m', issuer: 'hookd-api', audience: 'hookd-client',
-    });
+    const mfaSetupToken = await this.createAuthToken(user.id, 'MFA_SETUP', 10 * 60 * 1000);
     return { user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: false },
       workspaces: user.workspaces, mfaSetupRequired: true, mfaSetupToken };
   }
@@ -102,9 +100,7 @@ export class AuthService {
       return { mfaRequired: true, mfaChallengeToken };
     }
     if (memberships.some(({ role }) => role === 'OWNER' || role === 'ADMIN')) {
-      const mfaSetupToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa_setup' }, {
-        secret: process.env.JWT_ACCESS_SECRET, expiresIn: '10m', issuer: 'hookd-api', audience: 'hookd-client',
-      });
+      const mfaSetupToken = await this.createAuthToken(user.id, 'MFA_SETUP', 10 * 60 * 1000);
       return { mfaSetupRequired: true, mfaSetupToken };
     }
     const session = await this.issueSession(user);
@@ -112,13 +108,12 @@ export class AuthService {
       workspaces: memberships.map(({ workspace, role }) => ({ ...workspace, role })), ...session };
   }
   private async verifyMfaSetupToken(token: string): Promise<string> {
-    try {
-      const payload = await this.jwt.verifyAsync<{ sub: string; purpose: string }>(token, {
-        secret: process.env.JWT_ACCESS_SECRET, issuer: 'hookd-api', audience: 'hookd-client',
-      });
-      if (payload.sub && payload.purpose === 'mfa_setup') return payload.sub;
-    } catch { /* normalized below */ }
-    throw new UnauthorizedException('MFA setup challenge is invalid or expired');
+    if (!token || token.length > 256) throw new UnauthorizedException('MFA setup challenge is invalid or expired');
+    const record = await this.prisma.authToken.findUnique({ where: { tokenHash: hash(token) } });
+    if (!record || record.purpose !== 'MFA_SETUP' || record.usedAt || record.expiresAt <= new Date()) {
+      throw new UnauthorizedException('MFA setup challenge is invalid or expired');
+    }
+    return record.userId;
   }
   async beginRequiredMfaSetup(token: string) {
     const userId = await this.verifyMfaSetupToken(token);
@@ -126,7 +121,7 @@ export class AuthService {
   }
   async completeRequiredMfaSetup(token: string, code: string) {
     const userId = await this.verifyMfaSetupToken(token);
-    const setup = await this.confirmMfaSetup(userId, code);
+    const setup = await this.confirmMfaSetup(userId, code, undefined, hash(token));
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, displayName: true, emailVerifiedAt: true } });
     if (!user) throw new UnauthorizedException();
     const memberships = await this.prisma.workspaceMembership.findMany({ where: { userId, workspace: { status: 'ACTIVE' } },
@@ -143,7 +138,7 @@ export class AuthService {
     await this.prisma.user.update({ where: { id: userId }, data: { mfaSecretEncrypted: encryptTotpSecret(secret) } });
     return { secret, otpauthUrl: createTotpUri(secret, user.email), algorithm: 'SHA1', digits: 6, periodSeconds: 30 };
   }
-  async confirmMfaSetup(userId: string, code: string, sessionId?: string) {
+  async confirmMfaSetup(userId: string, code: string, sessionId?: string, setupTokenHash?: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, mfaSecretEncrypted: true, mfaEnabledAt: true } });
     if (!user?.mfaSecretEncrypted || user.mfaEnabledAt) throw new UnauthorizedException('MFA setup is not pending');
     const secret = decryptTotpSecret(user.mfaSecretEncrypted);
@@ -151,7 +146,18 @@ export class AuthService {
     if (acceptedStep === null) throw new UnauthorizedException('Authenticator code is invalid or expired');
     const recoveryCodes = generateRecoveryCodes(10);
     await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({ where: { id: userId }, data: { mfaEnabledAt: new Date(), mfaLastUsedStep: BigInt(acceptedStep) } });
+      if (setupTokenHash) {
+        const claimed = await tx.authToken.updateMany({
+          where: { tokenHash: setupTokenHash, userId, purpose: 'MFA_SETUP', usedAt: null, expiresAt: { gt: new Date() } },
+          data: { usedAt: new Date() },
+        });
+        if (claimed.count !== 1) throw new UnauthorizedException('MFA setup challenge has already been used or expired');
+      }
+      const enabled = await tx.user.updateMany({
+        where: { id: userId, mfaEnabledAt: null, mfaSecretEncrypted: { not: null } },
+        data: { mfaEnabledAt: new Date(), mfaLastUsedStep: BigInt(acceptedStep) },
+      });
+      if (enabled.count !== 1) throw new UnauthorizedException('MFA setup is no longer pending');
       await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
       await tx.mfaRecoveryCode.createMany({ data: recoveryCodes.map((value) => ({ userId, codeHash: hashRecoveryCode(value) })) });
       if (sessionId) {
