@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
@@ -12,15 +12,41 @@ const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  /**
+   * Cookie-mutating authentication endpoints must reject browser requests from
+   * origins outside the configured CORS allowlist. Requests without Origin are
+   * retained for non-browser clients; browser form/fetch requests carry Origin.
+   */
+  private assertTrustedOrigin(request: Request): void {
+    const origin = request.get('origin');
+    if (!origin) return;
+    let normalizedOrigin: string;
+    try {
+      normalizedOrigin = new URL(origin).origin;
+    } catch {
+      throw new ForbiddenException('Untrusted request origin');
+    }
+    const allowedOrigins = (process.env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (!allowedOrigins.includes(normalizedOrigin)) {
+      throw new ForbiddenException('Untrusted request origin');
+    }
+  }
+
   @Post('register')
-  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) response: Response) {
+  async register(@Body() dto: RegisterDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    this.assertTrustedOrigin(request);
     const result = await this.auth.register(dto);
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
     return safe;
   }
   @Post('login')
-  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) response: Response) {
+  async login(@Body() dto: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    this.assertTrustedOrigin(request);
     const result = await this.auth.login(dto);
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
@@ -28,12 +54,14 @@ export class AuthController {
   }
   @Post('refresh')
   async refresh(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    this.assertTrustedOrigin(request);
     const result = await this.auth.refresh(request.cookies?.hookd_refresh);
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     return { accessToken: result.accessToken };
   }
   @Post('logout')
   async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    this.assertTrustedOrigin(request);
     await this.auth.logout(request.cookies?.hookd_refresh);
     response.clearCookie('hookd_refresh', cookieOptions());
     return { success: true };
