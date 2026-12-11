@@ -75,7 +75,7 @@ jobs:
             exit 1
           fi
           cleanup() {
-            dropdb --if-exists "$restore_db" || true
+            docker exec "$pg_container" dropdb -U hookd --if-exists "$restore_db" || true
             docker exec "$pg_container" rm -f /tmp/hookd-phase8-backup.dump || true
             rm -f "$dump_file"
           }
@@ -86,9 +86,10 @@ jobs:
           docker exec "$pg_container" pg_dump -U hookd --format=custom --no-owner --file=/tmp/hookd-phase8-backup.dump hookd_test
           docker cp "$pg_container:/tmp/hookd-phase8-backup.dump" "$dump_file"
           test -s "$dump_file"
-          createdb "$restore_db"
-          pg_restore --exit-on-error --no-owner --dbname="$restore_db" "$dump_file"
-          restored_count="$(psql --no-psqlrc --tuples-only --no-align --dbname="$restore_db" -c "SELECT count(*) FROM public.phase8_backup_probe WHERE marker IN ('hookd-backup-restore-ok', 'second-row')")"
+          docker cp "$dump_file" "$pg_container:/tmp/hookd-phase8-backup-restore.dump"
+          docker exec "$pg_container" createdb -U hookd "$restore_db"
+          docker exec "$pg_container" pg_restore --exit-on-error --no-owner --username=hookd --dbname="$restore_db" /tmp/hookd-phase8-backup-restore.dump
+          restored_count="$(docker exec "$pg_container" psql --no-psqlrc --tuples-only --no-align --username=hookd --dbname="$restore_db" -c "SELECT count(*) FROM public.phase8_backup_probe WHERE marker IN ('hookd-backup-restore-ok', 'second-row')")"
           test "$restored_count" = "2"
           echo "Disposable PostgreSQL backup/restore verification passed."
       - name: Typecheck API
