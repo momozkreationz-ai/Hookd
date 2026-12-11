@@ -9,6 +9,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ConfirmMfaDto } from './dto/confirm-mfa.dto';
 import { MfaChallengeDto } from './dto/mfa-challenge.dto';
+import { MfaSetupChallengeDto } from './dto/mfa-setup-challenge.dto';
 import { AccessTokenGuard } from './access-token.guard';
 import { CurrentUser, AuthenticatedUser } from './current-user.decorator';
 const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/api/v1/auth', ...(expires ? { expires } : {}) });
@@ -44,6 +45,7 @@ export class AuthController {
   async register(@Body() dto: RegisterDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     this.assertTrustedOrigin(request);
     const result = await this.auth.register(dto);
+    if ('mfaSetupToken' in result) return result;
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
     return safe;
@@ -53,11 +55,22 @@ export class AuthController {
   async login(@Body() dto: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     this.assertTrustedOrigin(request);
     const result = await this.auth.login(dto);
-    if ('mfaChallengeToken' in result) return result;
+    if ('mfaChallengeToken' in result || 'mfaSetupToken' in result) return result;
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
     return safe;
   }
+  @Post('mfa/setup-required') @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  beginRequiredMfaSetup(@Body() body: MfaSetupChallengeDto) { return this.auth.beginRequiredMfaSetup(body.setupToken); }
+
+  @Post('mfa/confirm-required') @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async confirmRequiredMfaSetup(@Body() body: MfaSetupChallengeDto & ConfirmMfaDto, @Res({ passthrough: true }) response: Response) {
+    const result = await this.auth.completeRequiredMfaSetup(body.setupToken, body.code);
+    response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
+    const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
+    return safe;
+  }
+
   @Post('mfa/setup') @UseGuards(AccessTokenGuard)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   beginMfaSetup(@CurrentUser() user: AuthenticatedUser) { return this.auth.beginMfaSetup(user.sub); }
