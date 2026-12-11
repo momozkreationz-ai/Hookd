@@ -105,6 +105,7 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 - Worker process liveness is not yet independently exposed to an external monitor. The worker's process supervision and queue-failure signals remain part of 8A/8B follow-up.
 - Production Compose currently runs Prisma migrations in the API container startup command. This needs an explicit single-run migration strategy and rollback review before real production use.
 - The deployment CI validates shell syntax, Compose configuration, and image builds, but does not yet exercise backup/restore or full service startup.
+- The API CI now creates a PostgreSQL custom-format dump after clean migrations, restores it into a separate disposable database, and verifies restored probe rows. This validates the PostgreSQL dump/restore toolchain without targeting any production or persistent environment; it does not yet verify the production Compose backup script, off-host copies, retention, or a full application recovery.
 - The self-hosted runbook documents local PostgreSQL dumps and off-VM copy expectations; automated off-site backup is not yet established.
 - The existing CI API tests are phase-specific Node tests; broad browser-level end-to-end coverage remains to be added.
 - Initial authentication review found cookie-setting routes did not independently validate browser request origins. Phase 8 now checks configured trusted origins on register/login/refresh/logout and applies tighter route-specific throttles to sensitive authentication actions. Regression tests have been added; final-head CI must validate them.
@@ -114,6 +115,7 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 
 ## Progress log
 
+- 2026-12-11: Added an isolated PostgreSQL backup/restore verification to API CI. It creates a custom-format dump from the disposable CI database, restores it into a separately named disposable database, and verifies restored rows; cleanup drops only that restore-test database. This is an initial recovery test, not production backup certification.
 - 2026-12-10: Phase 7 merged to `develop` as `133fc55702b6f3895c96e048f5f0c76ab9aa00aa`.
 - 2026-12-10: Phase 8 branch created from the completed `develop` head. Initial readiness inventory recorded.
 - 2026-12-10: 8A hardening started. API, worker, and web production images now explicitly run as the unprivileged `node` user; API/web runtime files are owned by that user. Production API, worker, and web Compose services disable privilege escalation. Repository CI now enforces non-root runtime configuration with a regression check.
