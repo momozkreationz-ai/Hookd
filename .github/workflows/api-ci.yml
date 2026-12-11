@@ -77,8 +77,8 @@ jobs:
           }
           trap cleanup EXIT
           psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.phase8_backup_probe (id integer PRIMARY KEY, marker text NOT NULL)"
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "TRUNCATE public.phase8_backup_probe"
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO public.phase8_backup_probe (id, marker) VALUES (1, 'hookd-backup-restore-ok'), (2, 'second-row')"
+          psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "TRUNCATE public.phase8_backup_probe"
+          psql "$backup_database_url" -v ON_ERROR_STOP=1 -c "INSERT INTO public.phase8_backup_probe (id, marker) VALUES (1, 'hookd-backup-restore-ok'), (2, 'second-row')"
           pg_dump --format=custom --no-owner --file="$dump_file" "$backup_database_url"
           test -s "$dump_file"
           createdb "$restore_db"
