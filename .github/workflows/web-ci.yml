@@ -19,7 +19,7 @@ permissions:
   contents: read
 jobs:
   web-build:
-    name: Web dashboard install, typecheck and build
+    name: Web dashboard install, typecheck, build and browser tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,11 @@ jobs:
           version: 10.4.1
       - name: Install workspace dependencies
         run: pnpm install --no-frozen-lockfile
+      - name: Install Chromium for browser tests
+        run: pnpm --filter @hookd/web exec playwright install --with-deps chromium
       - name: Typecheck dashboard
         run: pnpm --filter @hookd/web typecheck
+      - name: Run browser authentication and security journeys
+        run: pnpm --filter @hookd/web test:e2e
       - name: Build dashboard
         run: pnpm --filter @hookd/web build
