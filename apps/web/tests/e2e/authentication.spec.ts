@@ -37,7 +37,8 @@ test("creator can sign in, reach the workspace and sign out", async ({ page }) =
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await expect(page.getByText("Creator Workspace")).toBeVisible();
+  await expect(page.getByRole("combobox")).toHaveValue("workspace-1");
+  await expect(page.getByRole("combobox").locator("option", { hasText: "Creator Workspace" })).toHaveCount(1);
   expect(submittedOrigin).toBe("http://127.0.0.1:3100");
 
   await page.getByRole("button", { name: "Security" }).click();
@@ -96,8 +97,10 @@ test("new workspace owner is stopped at mandatory authenticator setup", async ({
   await expect(page.getByText("TEST-ONLY-SECRET")).toBeVisible();
   await page.getByLabel("Six-digit authenticator code").fill("123456");
   await page.getByRole("button", { name: "Verify and continue" }).click();
+  await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
   await expect(page.getByText("RECOVERY-ONE")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByText("RECOVERY-TWO")).toBeVisible();
+  await expect(page.getByText("MFA is enabled. Save your recovery codes now.")).toBeVisible();
 });
 
 test("login displays a safe message when the server rejects a browser request", async ({ page }) => {
