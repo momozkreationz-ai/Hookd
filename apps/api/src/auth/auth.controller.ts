@@ -53,7 +53,7 @@ export class AuthController {
   async login(@Body() dto: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     this.assertTrustedOrigin(request);
     const result = await this.auth.login(dto);
-    if (result.mfaRequired) return result;
+    if ('mfaChallengeToken' in result) return result;
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
     return safe;
