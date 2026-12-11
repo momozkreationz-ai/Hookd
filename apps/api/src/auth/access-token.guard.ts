@@ -9,7 +9,7 @@ export class AccessTokenGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{
       headers: { authorization?: string };
-      user?: { sub: string; email: string };
+      user?: { sub: string; email: string; sid: string };
     }>();
     const header = request.headers.authorization;
     if (!header?.startsWith('Bearer ')) throw new UnauthorizedException();
@@ -38,11 +38,12 @@ export class AccessTokenGuard implements CanActivate {
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
-      select: { id: true },
+      select: { id: true, mfaVerifiedAt: true, user: { select: { mfaEnabledAt: true } } },
     });
     if (!activeSession) throw new UnauthorizedException('Session is no longer active');
+    if (activeSession.user.mfaEnabledAt && !activeSession.mfaVerifiedAt) throw new UnauthorizedException('This session must complete MFA again');
 
-    request.user = { sub: payload.sub, email: payload.email };
+    request.user = { sub: payload.sub, email: payload.email, sid: payload.sid };
     return true;
   }
 }
