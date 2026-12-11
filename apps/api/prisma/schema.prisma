@@ -21,6 +21,7 @@ enum WorkspaceStatus {
 enum AuthTokenPurpose {
   EMAIL_VERIFICATION
   PASSWORD_RESET
+  MFA_CHALLENGE
 }
 
 model User {
