@@ -65,7 +65,8 @@ export class AuthController {
   beginRequiredMfaSetup(@Body() body: MfaSetupChallengeDto) { return this.auth.beginRequiredMfaSetup(body.setupToken); }
 
   @Post('mfa/confirm-required') @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  async confirmRequiredMfaSetup(@Body() body: MfaSetupConfirmationDto, @Res({ passthrough: true }) response: Response) {
+  async confirmRequiredMfaSetup(@Body() body: MfaSetupConfirmationDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    this.assertTrustedOrigin(request);
     const result = await this.auth.completeRequiredMfaSetup(body.setupToken, body.code);
     response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
     const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
