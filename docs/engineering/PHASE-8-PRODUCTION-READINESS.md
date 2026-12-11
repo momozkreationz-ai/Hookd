@@ -83,7 +83,7 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
    - Access JWTs now carry a server-side session ID, and the authentication guard verifies that the session is still active on every authenticated request. This makes logout and password-reset revocation invalidate existing access tokens immediately rather than waiting for their 15-minute expiry.
    - YouTube OAuth callback now rechecks that the initiating user still has an active, authorized workspace membership immediately before credentials are persisted, preventing a stale OAuth state from bypassing a member removal.
    - Existing controls observed in code review: Argon2id password hashing; hashed refresh/auth tokens at rest; refresh-token rotation; password-reset revocation of refresh sessions; short-lived 15-minute access JWTs; AES-256-GCM encryption for stored YouTube OAuth credentials; one-time, expiring OAuth state.
-   - Outstanding security evidence: validate session invalidation semantics for already-issued access JWTs; complete MFA assessment/decision; verify CSRF/origin behavior in browser-level tests; review all authorization/workspace boundaries and upload ownership paths. These are not yet signed off.
+   - Outstanding security evidence: complete MFA implementation/decision; verify CSRF/origin behavior in browser-level tests; review all authorization/workspace boundaries and upload ownership paths. These are not yet signed off.
 2. API, web, extension, worker, and deployment workflows pass on the final PR head.
 3. End-to-end tests cover the primary creator journey, workspace isolation, and subscription entitlements.
 4. Database migrations apply to a clean database and backup/restore is verified on a disposable target.
