@@ -92,12 +92,19 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 7. Beta onboarding, support, privacy/terms review, known limitations, and launch checklist are prepared.
 8. A separate explicit owner decision authorizes any actual infrastructure provisioning, production deployment, payment activation, or spending.
 
-## Phase sequencing
+## Delivery approach
 
-- **8A — Readiness inventory and hardening:** inspect existing controls, close obvious security/reliability gaps, strengthen CI checks, and establish evidence tracking.
-- **8B — End-to-end and recovery validation:** build repeatable product-flow tests and isolated backup/restore verification.
-- **8C — Operations and beta preparation:** monitoring/runbooks, privacy and support readiness, beta checklist.
-- **8D — Release decision:** review evidence and remaining risks. Deployment and spending remain separate explicit decisions.
+Phase 8 is one integrated production-readiness assignment, not a sequence of separately accepted sub-phases. Work across security, reliability, end-to-end product validation, recovery, operations, and beta preparation must be coordinated against the acceptance gates above. Do not declare intermediate sub-phases complete or begin Phase 9 while any Phase 8 gate remains open.
+
+The delivery sequence is:
+
+1. Complete the source, dependency, infrastructure, and test-coverage audit across the whole application.
+2. Implement the related security, reliability, product-flow, recovery, and operations changes as one coordinated Phase 8 change set wherever practical.
+3. Run the complete API, web, extension, repository, security, and deployment CI suite against the final PR head; fix failures and rerun.
+4. Attach reproducible test output, operational evidence, documented residual risks, and beta-readiness materials to this PR.
+5. Review every acceptance gate together. Keep this PR in draft until the complete evidence set is ready.
+
+No production deployment, paid provisioning, payment activation, DNS change, or spending is implied by completing this engineering work. Those remain separate explicit owner decisions.
 
 ## Current inventory notes
 
@@ -112,6 +119,17 @@ Phase 8 is complete only when all applicable gates below have evidence attached 
 - The new production dependency audit initially detected seven advisories (four high, three moderate) across PostCSS, deepmerge-ts, effect, and uuid. Root pnpm overrides now select patched versions (PostCSS 8.5.23, deepmerge-ts 8.0.0, effect 3.22.1, uuid 11.1.1); the subsequent low-threshold production audit passed. API and production-image compatibility checks are still required before considering the dependency remediation complete.
 - The auth review confirms Argon2id password hashing, hashed refresh/auth tokens, rotating refresh sessions, password-reset session revocation, 15-minute access JWTs, one-time OAuth state, and AES-256-GCM encryption of YouTube OAuth credentials. These are useful existing controls, not a substitute for a full security assessment.
 - MFA implementation is underway. Phase 8 now includes RFC 6238-compatible six-digit TOTP, ±1 time-step verification, AES-256-GCM secret encryption, otpauth URI generation, and high-entropy recovery-code generation with a separate keyed-hash pepper (`apps/api/src/auth/mfa.crypto.ts`). Prisma storage and migration now add encrypted secret, enabled timestamp, last accepted TOTP step, and hashed single-use recovery-code rows. API endpoints support authenticated enrollment, confirmation, login challenge, and recovery-code use; challenge tokens expire after five minutes and are stored as hashed one-time auth tokens, TOTP step consumption is guarded against replay, and recovery-code consumption uses an atomic update. Session rows record MFA verification assurance; access-token and refresh-token paths reject privileged sessions that have not completed MFA. The web dashboard includes authenticator enrollment, a mandatory setup screen for newly registering workspace owners and administrators, and a login challenge/recovery screen. Password login returns a short-lived setup challenge instead of a session for privileged users without MFA; refresh and access-token guards also block privileged sessions that have not completed MFA. Sessions now record MFA assurance, and enabling MFA on an existing account marks the current session verified while revoking other sessions. Cookie-setting MFA completion checks trusted origins. Automated tests cover cryptographic primitives and owner/admin enrollment gating; full database-backed API/browser E2E, recovery lifecycle, and role-change edge cases remain outstanding. Before enabling MFA, configure `MFA_ENCRYPTION_KEY` and `MFA_RECOVERY_PEPPER` as separate base64-encoded 32-byte keys; never commit either value. Do not store plaintext TOTP secrets or recovery codes. Do not treat MFA as launch-ready until the remaining role-policy, recovery, browser, and end-to-end gates are tested. Access JWTs are now session-bound: every protected request verifies that the referenced session exists, belongs to the token subject, remains unrevoked, and has not expired. Automated guard regression tests cover active, revoked/expired, malformed, and invalid tokens.
+
+## Current audit findings (2026-12-11)
+
+- The latest verified PR head is `80b387c303337c53728eff1ec1d4a5247dc5946a`; API, web, extension, repository, security, and deployment workflows all completed successfully on that SHA. This is CI evidence only, not Phase 8 acceptance.
+- The current repository has API Node regression tests and a disposable PostgreSQL dump/restore check, but no browser E2E runner or browser-level creator-journey suite is present. The web workflow currently typechecks and builds; it does not exercise browser flows.
+- The MFA login challenge and recovery-code/TOTP proof are consumed transactionally. The privileged-account MFA setup challenge is currently a short-lived signed JWT rather than a server-side single-use challenge; enrollment replay/concurrency behavior needs explicit database-backed tests and hardening.
+- Workspace-scoped upload endpoints authorize active workspace membership and editor-level roles, and query analyses by both workspace and analysis ID. The product policy for creator-only ownership versus shared workspace visibility must be made explicit and tested; the `createdByUserId` field exists but is not currently used as an access restriction.
+- Workspace role changes and member removal update membership and audit records, while access-token validation checks current privileged membership for MFA requirements. Session-revocation behavior for membership/role changes still needs an explicit policy and regression coverage.
+- API and worker processes enable shutdown hooks; the BullMQ queue and worker close on module destruction. The worker does not yet expose an independent external liveness signal, and restart/retry behavior under Redis/database failure still needs repeatable evidence.
+- Payment collection remains disabled: no provider is registered, non-free plan changes cannot initiate checkout, and verified webhook events are stored but do not activate paid access.
+- The production backup script now validates a private temporary dump before publishing it and creates a checksum. The current CI restore test uses PostgreSQL 16 tools in a disposable database; production-script retention, checksum verification, off-host copy, and recovery-time procedures still need explicit validation.
 
 ## Progress log
 
