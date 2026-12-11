@@ -43,13 +43,9 @@ export class AuthController {
 
   @Post('register')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  async register(@Body() dto: RegisterDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+  async register(@Body() dto: RegisterDto, @Req() request: Request) {
     this.assertTrustedOrigin(request);
-    const result = await this.auth.register(dto);
-    if ('mfaSetupToken' in result) return result;
-    response.cookie('hookd_refresh', result.refreshToken, cookieOptions(result.expiresAt));
-    const { refreshToken: _refreshToken, expiresAt: _expiresAt, ...safe } = result;
-    return safe;
+    return this.auth.register(dto);
   }
   @Post('login')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
