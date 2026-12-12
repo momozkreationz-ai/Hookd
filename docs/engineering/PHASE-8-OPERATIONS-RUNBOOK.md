@@ -113,3 +113,22 @@ A user deletion request must be authenticated, scoped to the correct account/wor
 - No monitoring vendor, paging route, or automated off-host backup destination is configured by this repository. The operator must provision and test those separately before external beta access.
 - The current database-backed CI recovery test runs the production backup and restore scripts against a separate disposable PostgreSQL database and verifies restored rows. It is repeatable engineering evidence, not a timed disaster-recovery exercise with real object storage, email, OAuth, and service restoration.
 - The current browser-to-real-API test is designed to prove login, recovery-code use, refresh-cookie scope, and session persistence against disposable PostgreSQL. It must pass in Web CI before Phase 8 can be accepted.
+
+
+## GitHub Actions runner-allocation failure (2026-12-12)
+
+The Phase 8 pull request is in a private repository. The latest six workflow runs on commit `ab7b51b0366b453d4243ec24506186ae887a5afe` all terminated before execution: each job completed as failure in approximately 2–3 seconds, with runner ID `0`, no runner name, and zero executed steps. Re-running the failed jobs reproduced the same result. This is not evidence of a failing build or test; no runner executed the workflow.
+
+**Do not increase spending limits or add a payment method as a troubleshooting shortcut.** First inspect the failed job's run-summary annotation in GitHub, then the repository owner's **Settings → Billing and licensing → Usage** for Actions included usage and any spending/budget block. GitHub's current billing documentation states that private repositories consume the owner's included compute allowance and additional usage can be blocked when the allowance is exhausted and no valid payment method is configured. GitHub Free currently lists 2,000 standard-runner minutes per month for private repositories; confirm the actual plan and current billing-cycle usage in the account rather than assuming the quota is exhausted.
+
+Also confirm **Repository Settings → Actions → General** allows GitHub Actions and GitHub-hosted runners. If billing and policy are clear but the annotation still shows pre-runner failure, provide GitHub Support with the run IDs below and the UTC timestamps; do not modify application code to chase a failure that occurs before checkout.
+
+Affected run IDs:
+- API CI: `48906041863`
+- Security Checks: `48906041777`
+- Extension CI: `48906041809`
+- Web CI: `48906041851`
+- Repository CI: `48906041887`
+- Deployment CI: `48906041837`
+
+After runner allocation is restored, rerun all six workflows on the same final commit, inspect the real browser-to-API/PostgreSQL journey, and only then sign off Phase 8.
