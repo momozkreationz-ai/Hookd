@@ -13,7 +13,7 @@ import { MfaSetupChallengeDto } from './dto/mfa-setup-challenge.dto';
 import { MfaSetupConfirmationDto } from './dto/mfa-setup-confirmation.dto';
 import { AccessTokenGuard } from './access-token.guard';
 import { CurrentUser, AuthenticatedUser } from './current-user.decorator';
-const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/api/v1/auth', ...(expires ? { expires } : {}) });
+const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/api', ...(expires ? { expires } : {}) });
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
