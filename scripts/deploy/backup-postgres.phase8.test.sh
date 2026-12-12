@@ -63,8 +63,7 @@ rm "$restore_marker"
 printf 'tamper' >> "$tmp/recovered/$(basename "$backup")"
 if (
   cd "$tmp/project"
-  printf 'RESTORE\n' | DOCKER_RESTORE_MARKER="$restore_marker" PATH="$tmp/bin:$PATH" \
-    bash scripts/deploy/restore-postgres.sh "$tmp/recovered/$(basename "$backup")"
+  printf 'RESTORE\n' | env DOCKER_RESTORE_MARKER="$restore_marker" PATH="$tmp/bin:$PATH" bash scripts/deploy/restore-postgres.sh "$tmp/recovered/$(basename "$backup")"
 ); then
   echo "Expected checksum tampering to block restore." >&2
   exit 1
