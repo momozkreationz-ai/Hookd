@@ -9,21 +9,23 @@ touch "$tmp/project/.env.production"
 cat > "$tmp/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "${FAIL_DUMP:-0}" == "1" ]]; then
-  echo "simulated pg_dump failure" >&2
-  exit 42
-fi
-if [[ "${*: -2:1}" == "sh" ]]; then
-  printf 'HOOKD_TEST_CUSTOM_FORMAT_DUMP\n'
-  exit 0
-fi
-if [[ "${*: -2:1}" == "pg_restore" ]]; then
-  input="$(cat)"
-  [[ "$input" == *"HOOKD_TEST_CUSTOM_FORMAT_DUMP"* ]]
-  exit 0
-fi
-echo "unexpected docker invocation: $*" >&2
-exit 2
+case "$*" in
+  *pg_dump*)
+    if [[ "${FAIL_DUMP:-0}" == "1" ]]; then
+      echo "simulated pg_dump failure" >&2
+      exit 42
+    fi
+    printf 'HOOKD_TEST_CUSTOM_FORMAT_DUMP\\n'
+    ;;
+  *"pg_restore --list"*)
+    input="$(cat)"
+    [[ "$input" == *"HOOKD_TEST_CUSTOM_FORMAT_DUMP"* ]]
+    ;;
+  *)
+    echo "unexpected docker invocation: $*" >&2
+    exit 2
+    ;;
+esac
 STUB
 chmod +x "$tmp/bin/docker"
 touch -d '10 days ago' "$tmp/project/backups/hookd-db-old.dump"
