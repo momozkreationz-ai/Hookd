@@ -63,7 +63,7 @@ For an invited beta, proposed initial objectives (not yet measured production gu
 - API availability: 99.5% per calendar month, excluding announced maintenance.
 - API request latency: monitor p50 and p95 separately; investigate sustained p95 above 1.5 seconds for normal authenticated reads.
 - API errors: alert on sustained 5xx rate above 2% over a 10-minute window.
-- Worker: alert when the oldest queued job exceeds 10 minutes, failed jobs rise continuously, or the worker heartbeat is stale.
+- Worker: once queue-depth/failure metrics and a worker heartbeat are exposed, alert when the oldest queued job exceeds 10 minutes, failed jobs rise continuously, or the heartbeat is stale. **Those metrics and an independent worker heartbeat are not currently exposed by the application**, so this alert cannot yet be implemented from application signals alone.
 - PostgreSQL: alert on storage above 80%, connection saturation, failed backups, and backup age above 24 hours.
 - Redis: alert on memory pressure, unavailable health checks, and queue backlog growth.
 - Security: alert on repeated authentication throttling, elevated MFA failures, suspicious session churn, and secret-scanning/dependency-audit failures.
@@ -104,3 +104,12 @@ A user deletion request must be authenticated, scoped to the correct account/wor
 - The API workflow's disposable PostgreSQL dump/restore check validates PostgreSQL tooling and restored probe rows. The backup-script test added in Phase 8 validates script behavior with mocked Docker/PostgreSQL commands; neither substitutes for a timed full application restore drill on an isolated recovery environment.
 - Browser tests that mock API responses validate dashboard behavior, not full browser-to-real-API/database integration.
 - Production Compose builds validate images and configuration, not live startup, graceful shutdown under real dependency failure, or a production rollback.
+
+
+## Explicit pre-beta security and reliability limitations
+
+- Authentication throttles currently use the NestJS in-process throttler store. Limits are effective per API process, not shared across multiple replicas. Before horizontal scaling or public signup, add a shared Redis-backed throttle store or enforce equivalent centralized limits at a trusted edge/WAF. Do not assume the current limits stop distributed credential stuffing across multiple API instances.
+- The API exposes liveness and PostgreSQL/Redis readiness, but the dedicated worker does not yet publish an independent heartbeat or queue-depth/failure metrics. Until those signals exist and are connected to a named alert recipient, operate the worker as a single supervised process and keep the beta cohort restricted.
+- No monitoring vendor, paging route, or automated off-host backup destination is configured by this repository. The operator must provision and test those separately before external beta access.
+- The current database-backed CI recovery test runs the production backup and restore scripts against a separate disposable PostgreSQL database and verifies restored rows. It is repeatable engineering evidence, not a timed disaster-recovery exercise with real object storage, email, OAuth, and service restoration.
+- The current browser-to-real-API test is designed to prove login, recovery-code use, refresh-cookie scope, and session persistence against disposable PostgreSQL. It must pass in Web CI before Phase 8 can be accepted.
