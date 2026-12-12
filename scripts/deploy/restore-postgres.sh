@@ -20,6 +20,9 @@ if [[ ! -f .env.production ]]; then
   echo "Missing .env.production." >&2
   exit 1
 fi
+# Validate the custom-format archive before the operator confirms a destructive restore.
+docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml exec -T db \
+  pg_restore --list < "$backup_file" > /dev/null
 set -a
 source .env.production
 set +a
