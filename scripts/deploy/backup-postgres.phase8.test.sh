@@ -74,5 +74,6 @@ if (cd "$tmp/project" && FAIL_DUMP=1 PATH="$tmp/bin:$PATH" bash scripts/deploy/b
   echo "Expected simulated dump failure to fail." >&2
   exit 1
 fi
-[[ ! -e "$tmp/project"/backups/*.partial ]]
+partials=("$tmp/project"/backups/*.partial)
+[[ "${#partials[@]}" -eq 0 ]]
 echo "Production backup/restore script tests passed: validation, portable checksum, destructive-restore guard, permissions, retention, and failure cleanup."
