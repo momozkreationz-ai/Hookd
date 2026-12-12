@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT_DIR="$(git rev-parse --show-toplevel)"
 cd "$ROOT_DIR"
-: "\${PG_CONTAINER:?PG_CONTAINER must identify the disposable CI PostgreSQL container}"
-: "\${REAL_DOCKER:?REAL_DOCKER must point to the real Docker executable}"
+: "${PG_CONTAINER:?PG_CONTAINER must identify the disposable CI PostgreSQL container}"
+: "${REAL_DOCKER:?REAL_DOCKER must point to the real Docker executable}"
 restore_db="hookd_phase8_script_restore"
 backup_file=""
 mkdir -p backups
@@ -45,13 +45,13 @@ esac
 DOCKER_STUB
 chmod 700 "$tmp/docker"
 
-printf 'POSTGRES_USER=hookd\nPOSTGRES_DB=hookd_test\n' > .env.production
+printf 'POSTGRES_USER=hookd\\nPOSTGRES_DB=hookd_test\\n' > .env.production
 PATH="$tmp:$PATH" bash scripts/deploy/backup-postgres.sh
 backup_file="$(find backups -maxdepth 1 -type f -name 'hookd-db-*.dump' -print -quit)"
 [[ -n "$backup_file" && -s "$backup_file" && -s "$backup_file.sha256" ]]
 
-printf 'POSTGRES_USER=hookd\nPOSTGRES_DB=%s\n' "$restore_db" > .env.production
-printf 'RESTORE\n' | PATH="$tmp:$PATH" bash scripts/deploy/restore-postgres.sh "$backup_file"
+printf 'POSTGRES_USER=hookd\\nPOSTGRES_DB=%s\\n' "$restore_db" > .env.production
+printf 'RESTORE\\n' | PATH="$tmp:$PATH" bash scripts/deploy/restore-postgres.sh "$backup_file"
 
 restored_count="$("$REAL_DOCKER" exec "$PG_CONTAINER" psql --no-psqlrc --tuples-only --no-align -U hookd -d "$restore_db" \
   -c "SELECT count(*) FROM public.phase8_script_backup_probe WHERE marker IN ('production-script-restore-ok', 'second-row')")"
