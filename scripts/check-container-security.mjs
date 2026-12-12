@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const apiDockerfile = readFileSync('apps/api/Dockerfile', 'utf8');
 const webDockerfile = readFileSync('apps/web/Dockerfile', 'utf8');
+const caddyfile = readFileSync('infrastructure/docker/Caddyfile', 'utf8');
 
 function assertRuntimeUsesNonRoot(name, dockerfile) {
   const runtime = dockerfile.split(/\nFROM\s+/).at(-1) ?? '';
@@ -13,4 +14,8 @@ function assertRuntimeUsesNonRoot(name, dockerfile) {
 assertRuntimeUsesNonRoot('API/worker', apiDockerfile);
 assertRuntimeUsesNonRoot('web', webDockerfile);
 
-console.log('Container security checks passed: API, worker, and web runtime stages use the unprivileged node user.');
+
+assert.equal((caddyfile.match(/Strict-Transport-Security "max-age=31536000"/g) ?? []).length, 2,
+  "both public Caddy sites must emit a one-year HSTS policy");
+
+console.log('Container security checks passed: non-root runtimes and HTTPS security headers are configured.');
