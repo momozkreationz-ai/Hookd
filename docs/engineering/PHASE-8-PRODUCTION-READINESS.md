@@ -162,3 +162,8 @@ No production deployment, paid provisioning, payment activation, DNS change, or 
 ### Finalization status
 
 The current source-level work is substantially implemented, but Phase 8 must remain unaccepted until the latest six required GitHub Actions workflows complete successfully on the same final head and the remaining environment-dependent evidence is explicitly marked as either completed in an isolated test environment or blocked from beta by an owner-approved mitigation. A successful image build or mocked browser test must not be represented as proof of live operational readiness.
+
+
+- 2026-12-12: A browser/API boundary review found that the refresh cookie path did not cover the dashboard's rewritten `/api/auth/*` routes. The cookie path is now `/api`, which remains scoped to the API surface and is compatible with direct `/api/v1/*` access.
+- 2026-12-12: Added a real Playwright browser journey backed by a disposable PostgreSQL database. Web CI now migrates a clean database, seeds an MFA-enabled workspace owner with ephemeral test credentials, starts the actual API, and exercises password sign-in, database-backed recovery-code verification, HttpOnly refresh-cookie scope, and a full page reload that must refresh the session. This supplements rather than replaces the mocked dashboard journeys.
+- 2026-12-12: The browser CI creates ephemeral Multi-Factor Authentication encryption/pepper and test login values at runtime. They are not stored in the repository or reused outside the disposable workflow.
