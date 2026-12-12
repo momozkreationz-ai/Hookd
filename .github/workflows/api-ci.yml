@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "apps/api/**"
+      - "scripts/deploy/**"
       - "infrastructure/docker/**"
       - "package.json"
       - "pnpm-workspace.yaml"
@@ -98,3 +99,13 @@ jobs:
         run: pnpm --filter @hookd/api build
       - name: Run upload intelligence integration tests
         run: pnpm --filter @hookd/api test
+      - name: Exercise production backup and restore scripts against disposable PostgreSQL
+        run: |
+          pg_container="$(docker ps --quiet --filter ancestor=pgvector/pgvector:pg16 | head -n 1)"
+          if [ -z "$pg_container" ]; then
+            echo "PostgreSQL 16 service container was not found." >&2
+            exit 1
+          fi
+          export PG_CONTAINER="$pg_container"
+          export REAL_DOCKER="$(command -v docker)"
+          bash scripts/deploy/backup-postgres.postgres-ci.sh
