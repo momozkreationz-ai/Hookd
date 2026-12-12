@@ -56,8 +56,7 @@ cp "$backup.sha256" "$tmp/recovered/"
 restore_marker="$tmp/restore-was-called"
 (
   cd "$tmp/project"
-  printf 'RESTORE\n' | DOCKER_RESTORE_MARKER="$restore_marker" PATH="$tmp/bin:$PATH" \
-    bash scripts/deploy/restore-postgres.sh "$tmp/recovered/$(basename "$backup")"
+  printf 'RESTORE\n' | env DOCKER_RESTORE_MARKER="$restore_marker" PATH="$tmp/bin:$PATH" bash scripts/deploy/restore-postgres.sh "$tmp/recovered/$(basename "$backup")"
 )
 [[ -f "$restore_marker" ]]
 rm "$restore_marker"
