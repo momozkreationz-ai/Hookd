@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/project/scripts/deploy" "$tmp/project/backups" "$tmp/bin"
 cp "$source_root/scripts/deploy/backup-postgres.sh" "$tmp/project/scripts/deploy/backup-postgres.sh"
 cp "$source_root/scripts/deploy/restore-postgres.sh" "$tmp/project/scripts/deploy/restore-postgres.sh"
-printf 'POSTGRES_USER=hookd\\nPOSTGRES_DB=hookd\\n' > "$tmp/project/.env.production"
+printf 'POSTGRES_USER=hookd\nPOSTGRES_DB=hookd\n' > "$tmp/project/.env.production"
 cat > "$tmp/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -16,7 +16,7 @@ case "$*" in
       echo "simulated pg_dump failure" >&2
       exit 42
     fi
-    printf 'HOOKD_TEST_CUSTOM_FORMAT_DUMP\\n'
+    printf 'HOOKD_TEST_CUSTOM_FORMAT_DUMP\n'
     ;;
   *"pg_restore --exit-on-error"*)
     input="$(cat)"
@@ -56,14 +56,14 @@ cp "$backup.sha256" "$tmp/recovered/"
 restore_marker="$tmp/restore-was-called"
 (
   cd "$tmp/project"
-  printf 'RESTORE\\n' | env DOCKER_RESTORE_MARKER="$restore_marker" PATH="$tmp/bin:$PATH" bash scripts/deploy/restore-postgres.sh "$tmp/recovered/$(basename "$backup")"
+  printf 'RESTORE\n' | env DOCKER_RESTORE_MARKER="$restore_marker" PATH="$tmp/bin:$PATH" bash scripts/deploy/restore-postgres.sh "$tmp/recovered/$(basename "$backup")"
 )
 [[ -f "$restore_marker" ]]
 rm "$restore_marker"
 printf 'tamper' >> "$tmp/recovered/$(basename "$backup")"
 if (
   cd "$tmp/project"
-  printf 'RESTORE\\n' | env DOCKER_RESTORE_MARKER="$restore_marker" PATH="$tmp/bin:$PATH" bash scripts/deploy/restore-postgres.sh "$tmp/recovered/$(basename "$backup")"
+  printf 'RESTORE\n' | env DOCKER_RESTORE_MARKER="$restore_marker" PATH="$tmp/bin:$PATH" bash scripts/deploy/restore-postgres.sh "$tmp/recovered/$(basename "$backup")"
 ); then
   echo "Expected checksum tampering to block restore." >&2
   exit 1
