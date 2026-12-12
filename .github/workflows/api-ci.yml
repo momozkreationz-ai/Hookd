@@ -21,6 +21,10 @@ on:
       - "tsconfig.base.json"
       - ".github/workflows/api-ci.yml"
 
+concurrency:
+  group: hookd-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

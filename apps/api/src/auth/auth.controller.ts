@@ -12,6 +12,7 @@ import { MfaChallengeDto } from './dto/mfa-challenge.dto';
 import { MfaSetupChallengeDto } from './dto/mfa-setup-challenge.dto';
 import { MfaSetupConfirmationDto } from './dto/mfa-setup-confirmation.dto';
 import { AccessTokenGuard } from './access-token.guard';
+import { isAllowedCorsOrigin } from '../security/cors-origin';
 import { CurrentUser, AuthenticatedUser } from './current-user.decorator';
 const cookieOptions = (expires?: Date) => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/api', ...(expires ? { expires } : {}) });
 @Controller('auth')
@@ -26,17 +27,12 @@ export class AuthController {
   private assertTrustedOrigin(request: Request): void {
     const origin = request.get('origin');
     if (!origin) return;
-    let normalizedOrigin: string;
-    try {
-      normalizedOrigin = new URL(origin).origin;
-    } catch {
-      throw new ForbiddenException('Untrusted request origin');
-    }
     const allowedOrigins = (process.env.CORS_ORIGINS ?? '')
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean);
-    if (!allowedOrigins.includes(normalizedOrigin)) {
+    // Use the same exact-origin policy as CORS; reject paths, opaque values and lookalike origins.
+    if (!isAllowedCorsOrigin(origin, allowedOrigins)) {
       throw new ForbiddenException('Untrusted request origin');
     }
   }

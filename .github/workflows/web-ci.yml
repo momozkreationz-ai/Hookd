@@ -15,6 +15,10 @@ on:
       - "package.json"
       - "pnpm-workspace.yaml"
       - ".github/workflows/web-ci.yml"
+concurrency:
+  group: hookd-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:

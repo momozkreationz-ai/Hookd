@@ -93,3 +93,12 @@ test('trusted origins can complete MFA login and required enrollment', async () 
   await setup.controller.confirmRequiredMfaSetup({ setupToken: 'setup', code: '123456' }, setup.request, setup.response);
   assert.equal(setup.calls.confirmRequiredMfaSetup, 1);
 });
+
+test('cookie-backed routes reject malformed and path-bearing trusted-origin lookalikes', async () => {
+  process.env.CORS_ORIGINS = TRUSTED_ORIGIN;
+  for (const origin of [`${TRUSTED_ORIGIN}/attacker-path`, 'not-a-url', 'null', 'https://app.hookd.example.evil.test']) {
+    const f = fixture(origin);
+    await assert.rejects(() => f.controller.refresh(f.request, f.response), (error) => error.getStatus() === 403, origin);
+    assert.equal(f.calls.refresh, 0, origin);
+  }
+});

@@ -15,6 +15,10 @@ on:
       - "pnpm-workspace.yaml"
       - ".github/workflows/extension-ci.yml"
 
+concurrency:
+  group: hookd-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
