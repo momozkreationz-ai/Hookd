@@ -16,6 +16,6 @@ export default defineConfig({
     url: "http://127.0.0.1:3100",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
-    env: { NODE_ENV: "test" },
+    env: { NODE_ENV: "test", ...(process.env.HOOKD_LIVE_API_E2E === "true" ? { HOOKD_API_ORIGIN: "http://127.0.0.1:3000" } : {}) },
   },
 });
