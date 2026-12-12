@@ -14,7 +14,7 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
   app.use(helmet());
   app.use(cookieParser());
-  app.enableCors({ origin: (origin, callback) => callback(null, isAllowedCorsOrigin(origin, allowedOrigins)), credentials: true,
+  app.enableCors({ origin: (origin: string | undefined, callback: (error: Error | null, allow?: boolean | string | RegExp | Array<string | RegExp>) => void) => callback(null, isAllowedCorsOrigin(origin, allowedOrigins)), credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true,
     transformOptions: { enableImplicitConversion: true } }));
