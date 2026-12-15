@@ -52,6 +52,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
       - uses: pnpm/action-setup@v4
         with:
           version: 10.4.1
@@ -65,7 +67,7 @@ jobs:
             echo "HOOKD_E2E_RECOVERY_CODE=$(openssl rand -hex 12)"
           } >> "$GITHUB_ENV"
       - name: Install workspace dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: Generate Prisma client and migrate disposable PostgreSQL
         run: |
           pnpm --filter @hookd/api prisma:generate
