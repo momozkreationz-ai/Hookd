@@ -114,3 +114,25 @@ test('OAuth callback rejects a state that another request has already consumed',
     restoreEnvironment();
   }
 });
+
+test('permanent account deletion removes imported media and metric snapshots after disconnect', async () => {
+  let deleted = false;
+  const account = { id: 'account-1', platform: 'INSTAGRAM', accessTokenEncrypted: 'encrypted-token', revokedAt: null };
+  const prisma = {
+    workspaceMembership: { findUnique: async () => ({ role: 'OWNER', workspace: { status: 'ACTIVE' } }) },
+    platformAccount: {
+      findFirst: async () => account,
+      updateMany: async () => ({ count: 1 }),
+      delete: async () => { deleted = true; return account; },
+    },
+    platformMediaItem: { findMany: async () => [{ id: 'media-1' }, { id: 'media-2' }] },
+    platformMetricSnapshot: { count: async () => 5 },
+    auditLog: { create: async () => ({ id: 'audit-1' }) },
+  };
+  const service = new PlatformOAuthService(prisma);
+  const result = await service.deleteAccountData('owner-1', 'workspace-1', 'account-1');
+  assert.equal(deleted, true);
+  assert.equal(result.mediaItemsDeleted, 2);
+  assert.equal(result.metricSnapshotsDeleted, 5);
+  assert.equal(result.providerRevocation, 'NOT_SUPPORTED_BY_CONNECTOR');
+});
