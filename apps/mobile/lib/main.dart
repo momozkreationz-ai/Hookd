@@ -231,7 +231,7 @@ class _HookdHomeState extends State<HookdHome> {
     final metrics = item['metrics'] as Map<String, dynamic>? ?? {};
     final value = metrics[name] as Map<String, dynamic>?;
     final available = value?['available'] == true;
-    return Text('${name.toLowerCase()}: ${available ? value?['value'] : 'Unavailable'}',
+    return Text("${name.toLowerCase()}: ${available ? value?['value'] : 'Unavailable'}",
       style: TextStyle(fontSize: 12, color: available ? Colors.white70 : Colors.white38));
   }
 }
