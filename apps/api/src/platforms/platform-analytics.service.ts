@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreatorPlatform } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { CANONICAL_METRICS, normalizeMetricSnapshot } from './platform-normalization';
+import { normalizeMetricSnapshot } from './platform-normalization';
 
 const METRICS = ['VIEWS', 'LIKES', 'COMMENTS', 'SHARES', 'SAVES', 'REACH', 'IMPRESSIONS'] as const;
 type Metric = typeof METRICS[number];
