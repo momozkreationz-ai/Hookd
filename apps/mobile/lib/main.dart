@@ -173,8 +173,8 @@ class _HookdHomeState extends State<HookdHome> {
             FilledButton(onPressed: signIn, child: const Text('Sign in')),
           ] else ...[
             if (setupSecret != null) SelectableText('Authenticator secret: $setupSecret', style: const TextStyle(color: Color(0xFF93C5FD))),
-            TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Authenticator code', border: OutlineInputBorder())),
-            if (challengeToken != null) TextField(controller: recoveryCode, decoration: const InputDecoration(labelText: 'Or use a recovery code', border: OutlineInputBorder())),
+            TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, onChanged: (_) { if (recoveryCode.text.isNotEmpty) recoveryCode.clear(); setState(() {}); }, decoration: const InputDecoration(labelText: 'Authenticator code', border: OutlineInputBorder())),
+            if (challengeToken != null) TextField(controller: recoveryCode, onChanged: (_) { if (code.text.isNotEmpty) code.clear(); setState(() {}); }, decoration: const InputDecoration(labelText: 'Or use a recovery code', border: OutlineInputBorder())),
             FilledButton(onPressed: busy || (code.text.trim().isEmpty && recoveryCode.text.trim().isEmpty) ? null : verify, child: const Text('Verify and continue')),
           ],
           if (error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(error!, style: const TextStyle(color: Colors.redAccent))),
