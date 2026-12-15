@@ -4,10 +4,11 @@ Flutter companion for the Hookd creator intelligence platform.
 
 ## Setup
 
-Install Flutter 3.24 or newer, then run:
+Install Flutter 3.35.4 or newer. Generate the native runners once, then run:
 
 ```sh
 cd apps/mobile
+flutter create --platforms=android,ios --project-name hookd_mobile .
 flutter pub get
 flutter run --dart-define=HOOKD_API_BASE_URL=https://your-hookd-api.example/api/v1
 ```

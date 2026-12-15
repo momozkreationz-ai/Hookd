@@ -23,6 +23,9 @@ jobs:
           flutter-version: "3.35.4"
           channel: stable
           cache: true
+      - name: Generate Android and iOS runner scaffolding
+        working-directory: apps/mobile
+        run: flutter create --platforms=android,ios --project-name hookd_mobile .
       - name: Resolve Flutter dependencies
         working-directory: apps/mobile
         run: flutter pub get
@@ -32,3 +35,6 @@ jobs:
       - name: Run mobile widget tests
         working-directory: apps/mobile
         run: flutter test
+      - name: Build Android debug APK
+        working-directory: apps/mobile
+        run: flutter build apk --debug
