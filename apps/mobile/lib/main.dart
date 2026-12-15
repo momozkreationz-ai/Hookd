@@ -230,8 +230,9 @@ class _HookdHomeState extends State<HookdHome> {
   Widget metric(Map<String, dynamic> item, String name) {
     final metrics = item['metrics'] as Map<String, dynamic>? ?? {};
     final value = metrics[name] as Map<String, dynamic>?;
-    final available = value?['available'] == true;
-    return Text("${name.toLowerCase()}: ${available ? value?['value'] : 'Unavailable'}",
+    final available = value != null && value['available'] == true;
+    final displayValue = available ? value['value'].toString() : 'Unavailable';
+    return Text('${name.toLowerCase()}: $displayValue',
       style: TextStyle(fontSize: 12, color: available ? Colors.white70 : Colors.white38));
   }
 }
