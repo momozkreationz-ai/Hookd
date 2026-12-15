@@ -35,6 +35,7 @@ class _HookdHomeState extends State<HookdHome> {
   final email = TextEditingController();
   final password = TextEditingController();
   final code = TextEditingController();
+  final recoveryCode = TextEditingController();
   final idea = TextEditingController();
   bool busy = false;
   String? error;
@@ -73,7 +74,7 @@ class _HookdHomeState extends State<HookdHome> {
 
   Future<void> verify() => run(() async {
     if (challengeToken != null) {
-      final result = await widget.api.verifyMfa(challengeToken!, code.text.trim());
+      final result = await widget.api.verifyMfa(challengeToken!, code.text.trim(), recoveryCode: recoveryCode.text.trim());
       challengeToken = null;
       await accept(result);
     } else if (setupToken != null) {
@@ -115,7 +116,7 @@ class _HookdHomeState extends State<HookdHome> {
   Future<void> signOut() => run(() async {
     await widget.api.logout();
     workspaces = []; workspaceId = null; platforms = []; accounts = []; media = [];
-    challengeToken = null; setupToken = null; setupSecret = null;
+    challengeToken = null; setupToken = null; setupSecret = null; recoveryCode.clear(); code.clear(); savedItems = []; analysisHistory = []; ideaResult = null;
   });
 
   @override
@@ -131,7 +132,7 @@ class _HookdHomeState extends State<HookdHome> {
     });
   }
   @override
-  void dispose() { email.dispose(); password.dispose(); code.dispose(); idea.dispose(); super.dispose(); }
+  void dispose() { email.dispose(); password.dispose(); code.dispose(); recoveryCode.dispose(); idea.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
@@ -172,8 +173,9 @@ class _HookdHomeState extends State<HookdHome> {
             FilledButton(onPressed: signIn, child: const Text('Sign in')),
           ] else ...[
             if (setupSecret != null) SelectableText('Authenticator secret: $setupSecret', style: const TextStyle(color: Color(0xFF93C5FD))),
-            TextField(controller: code, keyboardType: TextInputType.number, maxLength: 8, decoration: const InputDecoration(labelText: 'Authenticator code', border: OutlineInputBorder())),
-            FilledButton(onPressed: verify, child: const Text('Verify and continue')),
+            TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Authenticator code', border: OutlineInputBorder())),
+            if (challengeToken != null) TextField(controller: recoveryCode, decoration: const InputDecoration(labelText: 'Or use a recovery code', border: OutlineInputBorder())),
+            FilledButton(onPressed: busy || (code.text.trim().isEmpty && recoveryCode.text.trim().isEmpty) ? null : verify, child: const Text('Verify and continue')),
           ],
           if (error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(error!, style: const TextStyle(color: Colors.redAccent))),
         ]),

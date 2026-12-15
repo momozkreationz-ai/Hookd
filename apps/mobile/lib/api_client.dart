@@ -75,8 +75,12 @@ class HookdApi {
   Future<Map<String, dynamic>> login(String email, String password) async =>
       (await _request('POST', '/auth/login', data: {'email': email, 'password': password})) as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>> verifyMfa(String challengeToken, String code) async =>
-      (await _request('POST', '/auth/mfa/verify', data: {'challengeToken': challengeToken, 'code': code})) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> verifyMfa(String challengeToken, String code, {String? recoveryCode}) async =>
+      (await _request('POST', '/auth/mfa/verify', data: {
+        'challengeToken': challengeToken,
+        if (code.isNotEmpty) 'code': code,
+        if (recoveryCode != null && recoveryCode.isNotEmpty) 'recoveryCode': recoveryCode,
+      })) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> beginRequiredMfa(String setupToken) async =>
       (await _request('POST', '/auth/mfa/setup-required', data: {'setupToken': setupToken})) as Map<String, dynamic>;
