@@ -15,6 +15,10 @@ on:
       - "pnpm-workspace.yaml"
       - ".github/workflows/extension-ci.yml"
 
+concurrency:
+  group: hookd-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -30,7 +34,14 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           version: 10.4.1
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
       - name: Install workspace dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: Build extension
         run: pnpm --filter @hookd/extension build

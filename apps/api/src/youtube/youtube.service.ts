@@ -70,6 +70,10 @@ export class YouTubeService {
     const channelResponse = await google.youtube({ version: 'v3', auth: client }).channels.list({ part: ['snippet', 'statistics'], mine: true, maxResults: 50 });
     const channel = channelResponse.data.items?.[0];
     if (!channel?.id) throw new BadRequestException('The authorized Google account does not have an accessible YouTube channel');
+    // A workspace member may have been removed while the external OAuth
+    // consent screen was open. Re-check authorization immediately before
+    // persisting credentials so a stale OAuth state cannot bypass revocation.
+    await this.membership(stateRecord.userId, stateRecord.workspaceId);
     const expiresAt = tokens.expiry_date ? new Date(tokens.expiry_date) : null;
     const credential = await this.prisma.youTubeCredential.upsert({
       where: { workspaceId: stateRecord.workspaceId },

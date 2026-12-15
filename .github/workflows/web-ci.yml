@@ -15,12 +15,38 @@ on:
       - "package.json"
       - "pnpm-workspace.yaml"
       - ".github/workflows/web-ci.yml"
+concurrency:
+  group: hookd-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
   web-build:
-    name: Web dashboard install, typecheck and build
+    name: Web dashboard install, typecheck, build and browser tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hookd
+          POSTGRES_PASSWORD: hookd_test_password
+          POSTGRES_DB: hookd_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hookd -d hookd_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://hookd:hookd_test_password@localhost:5432/hookd_test?schema=public
+      CORS_ORIGINS: http://127.0.0.1:3100
+      NODE_ENV: test
+      PORT: "3000"
+      APP_WEB_URL: http://127.0.0.1:3100
+      HOOKD_LIVE_API_E2E: "true"
+      HOOKD_E2E_EMAIL: phase8-browser-owner@example.invalid
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,9 +55,50 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           version: 10.4.1
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+      - name: Generate disposable test-only secrets
+        run: |
+          {
+            echo "JWT_ACCESS_SECRET=$(openssl rand -hex 32)"
+            echo "MFA_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+            echo "MFA_RECOVERY_PEPPER=$(openssl rand -base64 32)"
+            echo "HOOKD_E2E_PASSWORD=$(openssl rand -hex 18)"
+            echo "HOOKD_E2E_RECOVERY_CODE=$(openssl rand -hex 12)"
+          } >> "$GITHUB_ENV"
       - name: Install workspace dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client and migrate disposable PostgreSQL
+        run: |
+          pnpm --filter @hookd/api prisma:generate
+          pnpm --filter @hookd/api prisma:migrate:deploy
+      - name: Build API for browser integration
+        run: pnpm --filter @hookd/api build
+      - name: Seed disposable MFA-enabled workspace owner
+        run: node apps/api/test/seed-browser-phase8.cjs
+      - name: Start API against disposable PostgreSQL
+        run: |
+          nohup pnpm --filter @hookd/api start > "$RUNNER_TEMP/hookd-api.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:3000/api/v1/health > /dev/null; then
+              echo "API is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/hookd-api.log"
+          echo "API did not become ready." >&2
+          exit 1
+      - name: Install Chromium for browser tests
+        run: pnpm --filter @hookd/web exec playwright install --with-deps chromium
       - name: Typecheck dashboard
         run: pnpm --filter @hookd/web typecheck
+      - name: Run mocked and real API browser authentication journeys
+        run: pnpm --filter @hookd/web test:e2e
       - name: Build dashboard
         run: pnpm --filter @hookd/web build

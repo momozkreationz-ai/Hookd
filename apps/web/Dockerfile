@@ -3,9 +3,9 @@ WORKDIR /workspace
 RUN corepack enable
 
 FROM base AS deps
-COPY package.json pnpm-workspace.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/web/package.json apps/web/package.json
-RUN pnpm install --filter @hookd/web... --no-frozen-lockfile
+RUN pnpm install --filter @hookd/web... --frozen-lockfile
 
 FROM base AS builder
 COPY --from=deps /workspace/node_modules /workspace/node_modules
@@ -24,5 +24,7 @@ ENV HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=builder /workspace/apps/web/.next/standalone ./
 COPY --from=builder /workspace/apps/web/.next/static ./apps/web/.next/static
+RUN mkdir -p /app/apps/web/.next/cache && chown -R node:node /app
+USER node
 EXPOSE 3001
 CMD ["node", "apps/web/server.js"]

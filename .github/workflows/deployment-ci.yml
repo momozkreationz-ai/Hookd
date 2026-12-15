@@ -6,6 +6,7 @@ on:
       - "apps/web/**"
       - "infrastructure/docker/**"
       - "scripts/deploy/**"
+      - "docs/engineering/**"
       - ".env.production.example"
       - ".dockerignore"
       - ".github/workflows/deployment-ci.yml"
@@ -19,12 +20,17 @@ on:
       - "apps/web/**"
       - "infrastructure/docker/**"
       - "scripts/deploy/**"
+      - "docs/engineering/**"
       - ".env.production.example"
       - ".dockerignore"
       - ".github/workflows/deployment-ci.yml"
       - "package.json"
       - "pnpm-workspace.yaml"
       - "tsconfig.base.json"
+concurrency:
+  group: hookd-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
@@ -38,6 +44,8 @@ jobs:
         run: cp .env.production.example .env.production
       - name: Validate deployment scripts
         run: bash -n scripts/deploy/*.sh
+      - name: Exercise production backup script with isolated command stubs
+        run: bash scripts/deploy/backup-postgres.phase8.test.sh
       - name: Validate production Compose configuration
         run: docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml config --quiet
       - name: Build API, worker and web production images

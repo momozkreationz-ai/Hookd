@@ -21,6 +21,8 @@ enum WorkspaceStatus {
 enum AuthTokenPurpose {
   EMAIL_VERIFICATION
   PASSWORD_RESET
+  MFA_CHALLENGE
+  MFA_SETUP
 }
 
 model User {
@@ -29,6 +31,10 @@ model User {
   emailVerifiedAt DateTime?            @map("email_verified_at") @db.Timestamptz(6)
   displayName     String?              @map("display_name") @db.VarChar(120)
   passwordHash    String?              @map("password_hash") @db.VarChar(255)
+  mfaSecretEncrypted String?            @map("mfa_secret_encrypted") @db.Text
+  mfaEnabledAt    DateTime?             @map("mfa_enabled_at") @db.Timestamptz(6)
+  mfaLastUsedStep BigInt?               @map("mfa_last_used_step")
+  mfaRecoveryCodes MfaRecoveryCode[]
   createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships     WorkspaceMembership[]
@@ -69,6 +75,7 @@ model UserSession {
   revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   lastUsedAt       DateTime? @map("last_used_at") @db.Timestamptz(6)
+  mfaVerifiedAt    DateTime? @map("mfa_verified_at") @db.Timestamptz(6)
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId, expiresAt])
   @@index([expiresAt])
@@ -468,4 +475,17 @@ model WorkspaceAssistantMessage {
   @@index([workspaceId, createdAt])
   @@index([userId, createdAt])
   @@map("workspace_assistant_messages")
+}
+
+
+model MfaRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @unique @map("code_hash") @db.VarChar(64)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@map("mfa_recovery_codes")
 }

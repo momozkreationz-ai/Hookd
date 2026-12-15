@@ -33,6 +33,20 @@ export class AnalysisQueueService implements OnModuleDestroy {
     return this.queue;
   }
 
+  async checkConnection(): Promise<void> {
+    let timeout: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.getQueue().waitUntilReady(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('Redis health check timed out')), 2000);
+        }),
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  }
+
   async enqueue(analysisId: string): Promise<void> {
     await this.getQueue().add('inspect-video', { analysisId }, { jobId: analysisId });
   }

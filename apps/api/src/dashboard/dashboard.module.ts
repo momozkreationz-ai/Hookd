@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { AccessTokenGuard } from '../auth/access-token.guard';
+import { AuthModule } from '../auth/auth.module';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
-@Module({ controllers:[DashboardController], providers:[DashboardService,AccessTokenGuard] })
+@Module({ imports: [AuthModule], controllers:[DashboardController], providers:[DashboardService] })
 export class DashboardModule {}

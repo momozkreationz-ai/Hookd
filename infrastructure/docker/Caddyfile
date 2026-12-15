@@ -4,6 +4,7 @@
     X-Content-Type-Options nosniff
     Referrer-Policy strict-origin-when-cross-origin
     X-Frame-Options DENY
+    Strict-Transport-Security "max-age=31536000"
   }
   reverse_proxy web:3001
 }
@@ -14,6 +15,7 @@ api.{$HOOKD_DOMAIN} {
     X-Content-Type-Options nosniff
     Referrer-Policy strict-origin-when-cross-origin
     X-Frame-Options DENY
+    Strict-Transport-Security "max-age=31536000"
   }
   reverse_proxy api:3000
 }

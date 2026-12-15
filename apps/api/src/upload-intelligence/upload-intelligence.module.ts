@@ -4,6 +4,7 @@ import { UploadIntelligenceController } from './upload-intelligence.controller';
 import { UploadIntelligenceService } from './upload-intelligence.service';
 import { StorageModule } from '../storage/storage.module';
 import { BillingModule } from '../billing/billing.module';
+import { AuthModule } from '../auth/auth.module';
 
-@Module({ imports: [StorageModule, AnalysisQueueModule, BillingModule], controllers: [UploadIntelligenceController], providers: [UploadIntelligenceService] })
+@Module({ imports: [StorageModule, AnalysisQueueModule, BillingModule, AuthModule], controllers: [UploadIntelligenceController], providers: [UploadIntelligenceService] })
 export class UploadIntelligenceModule {}
