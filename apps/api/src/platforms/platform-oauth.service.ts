@@ -335,13 +335,15 @@ export class PlatformOAuthService {
     await this.membership(userId, workspaceId);
     const account = await this.prisma.platformAccount.findFirst({ where: { id: accountId, workspaceId, revokedAt: null }, select: { id: true } });
     if (!account) throw new NotFoundException('Connected platform account not found');
-    const mediaItemsDeleted = await this.prisma.platformMediaItem.count({ where: { accountId } });
-    await this.disconnect(userId, workspaceId, accountId);
+    const mediaItemIds = await this.prisma.platformMediaItem.findMany({ where: { accountId }, select: { id: true } });
+    const mediaItemsDeleted = mediaItemIds.length;
+    const metricSnapshotsDeleted = await this.prisma.platformMetricSnapshot.count({ where: { mediaItemId: { in: mediaItemIds.map((item) => item.id) } } });
+    const disconnectResult = await this.disconnect(userId, workspaceId, accountId);
     await this.prisma.platformAccount.delete({ where: { id: accountId } });
     await this.prisma.auditLog.create({
       data: { workspaceId, actorUserId: userId, action: 'platform.account.data_deleted', resource: 'platform_account', resourceId: accountId },
     });
-    return { success: true, mediaItemsDeleted, metricSnapshotsDeleted: 'CASCADE' };
+    return { success: true, mediaItemsDeleted, metricSnapshotsDeleted, providerRevocation: disconnectResult.providerRevocation };
   }
 
   async disconnect(userId: string, workspaceId: string, accountId: string) {

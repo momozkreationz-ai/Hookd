@@ -51,6 +51,11 @@ class _HookdHomeState extends State<HookdHome> {
   List<dynamic> analysisHistory = [];
   Map<String, dynamic>? ideaResult;
 
+  bool get canManageWorkspace {
+    final active = workspaces.where((w) => w['id'].toString() == workspaceId).toList();
+    return active.isNotEmpty && active.first['role'] != 'VIEWER';
+  }
+
   Future<void> run(Future<void> Function() action) async {
     setState(() { busy = true; error = null; });
     try { await action(); } catch (e) { if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', '')); }
@@ -250,7 +255,7 @@ class _HookdHomeState extends State<HookdHome> {
       if (analysisHistory.isEmpty) const Text('No upload analyses yet.', style: TextStyle(color: Colors.white54)),
       const SizedBox(height: 18),
       Text('Sync connected accounts', style: Theme.of(context).textTheme.titleLarge),
-      ...accounts.map((a) => ListTile(contentPadding: EdgeInsets.zero, title: Text(a['displayName']?.toString() ?? a['username']?.toString() ?? 'Creator account'), subtitle: Text(a['platform']?.toString() ?? ''), trailing: IconButton(onPressed: busy ? null : () => run(() async { await widget.api.syncAccount(workspaceId!, a['id'].toString()); await loadWorkspace(); }), icon: const Icon(Icons.sync)))),
+      ...accounts.map((a) => ListTile(contentPadding: EdgeInsets.zero, title: Text(a['displayName']?.toString() ?? a['username']?.toString() ?? 'Creator account'), subtitle: Text(a['platform']?.toString() ?? ''), trailing: canManageWorkspace ? IconButton(onPressed: busy ? null : () => run(() async { await widget.api.syncAccount(workspaceId!, a['id'].toString()); await loadWorkspace(); }), icon: const Icon(Icons.sync)) : null)),
     ]),
   );
 
