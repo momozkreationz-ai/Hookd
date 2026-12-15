@@ -4,7 +4,7 @@ Flutter companion for the Hookd creator intelligence platform.
 
 ## Setup
 
-Install Flutter 3.35.4 or newer. Generate the native runners once, then run:
+Install Flutter 3.35.4 or newer and use JDK 17 for Android builds. Generate the native runners once, then run:
 
 ```sh
 cd apps/mobile
