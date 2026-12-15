@@ -26,6 +26,12 @@ jobs:
       - name: Generate Android and iOS runner scaffolding
         working-directory: apps/mobile
         run: flutter create --platforms=android,ios --project-name hookd_mobile .
+      - name: Inspect generated Android toolchain
+        working-directory: apps/mobile
+        run: |
+          flutter doctor -v
+          cat android/settings.gradle.kts
+          cat android/app/build.gradle.kts
       - name: Resolve Flutter dependencies
         working-directory: apps/mobile
         run: flutter pub get
@@ -37,4 +43,4 @@ jobs:
         run: flutter test
       - name: Build Android debug APK
         working-directory: apps/mobile
-        run: flutter build apk --debug
+        run: flutter build apk --debug --verbose
