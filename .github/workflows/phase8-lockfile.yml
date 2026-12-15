@@ -1,0 +1,62 @@
+name: Phase 8 - Generate workspace lockfile
+
+on:
+  push:
+    branches:
+      - feature/phase-8-production-readiness
+    paths:
+      - '.github/workflows/phase8-lockfile.yml'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'apps/**/package.json'
+      - 'packages/**/package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase8-lockfile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate-lockfile:
+    name: Generate and commit the real pnpm lockfile
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Phase 8
+        uses: actions/checkout@v4
+        with:
+          ref: feature/phase-8-production-readiness
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.4.1 --activate
+          pnpm --version
+
+      - name: Generate lockfile from the complete workspace
+        run: pnpm install --lockfile-only --ignore-scripts
+
+      - name: Commit generated lockfile
+        run: |
+          if [ ! -s pnpm-lock.yaml ]; then
+            echo "pnpm-lock.yaml was not generated."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pnpm-lock.yaml
+          if git diff --cached --quiet; then
+            echo "Workspace lockfile is already up to date."
+          else
+            git commit -m "build: generate pnpm workspace lockfile for Phase 8"
+            git push origin HEAD:feature/phase-8-production-readiness
+          fi
