@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Param, Post, Query, Redirect, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, Get, Param, Post, Query, Redirect, UseGuards } from '@nestjs/common';
 import { CreatorPlatform } from '@prisma/client';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
@@ -55,6 +55,12 @@ export class PlatformsController {
   @UseGuards(AccessTokenGuard)
   sync(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string) {
     return this.oauth.syncMedia(user.sub, workspaceId, accountId);
+  }
+
+  @Delete('workspaces/:workspaceId/accounts/:accountId')
+  @UseGuards(AccessTokenGuard)
+  deleteAccountData(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string) {
+    return this.oauth.deleteAccountData(user.sub, workspaceId, accountId);
   }
 
   @Post('workspaces/:workspaceId/accounts/:accountId/disconnect')

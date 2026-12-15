@@ -23,7 +23,7 @@ export class PlatformAnalyticsService {
     const includeOther = !options.platform || options.platform === 'TIKTOK' || options.platform === 'INSTAGRAM';
     const [platformRows, youtubeRows, platformCount, youtubeCount] = await Promise.all([
       includeOther ? this.prisma.platformMediaItem.findMany({
-        where: { account: { workspaceId, revokedAt: null, ...(options.platform ? { platform: options.platform } : {}) } },
+        where: { account: { workspaceId, ...(options.platform ? { platform: options.platform } : {}) } },
         include: {
           account: { select: { id: true, platform: true, externalAccountId: true, username: true, displayName: true } },
           snapshots: { orderBy: { capturedAt: 'desc' }, take: 1 },
