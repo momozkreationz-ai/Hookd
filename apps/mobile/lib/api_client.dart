@@ -34,7 +34,7 @@ class HookdApi {
   Future<void> _saveToken(String token) => _storage.write(key: _tokenKey, value: token);
   Future<void> _clearToken() => _storage.delete(key: _tokenKey);
 
-  Future<Map<String, dynamic>> _request(
+  Future<dynamic> _request(
     String method,
     String path, {
     Map<String, dynamic>? data,
@@ -57,7 +57,7 @@ class HookdApi {
       if (error.response?.statusCode == 401 && authenticated && retryRefresh) {
         try {
           final refreshed = await _request('POST', '/auth/refresh', retryRefresh: false);
-          final token = refreshed['accessToken'] as String?;
+          final token = (refreshed as Map<String, dynamic>)['accessToken'] as String?;
           if (token == null) rethrow;
           await _saveToken(token);
           return _request(method, path, data: data, authenticated: true, retryRefresh: false);
@@ -72,17 +72,17 @@ class HookdApi {
     }
   }
 
-  Future<Map<String, dynamic>> login(String email, String password) =>
-      _request('POST', '/auth/login', data: {'email': email, 'password': password});
+  Future<Map<String, dynamic>> login(String email, String password) async =>
+      (await _request('POST', '/auth/login', data: {'email': email, 'password': password})) as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>> verifyMfa(String challengeToken, String code) =>
-      _request('POST', '/auth/mfa/verify', data: {'challengeToken': challengeToken, 'code': code});
+  Future<Map<String, dynamic>> verifyMfa(String challengeToken, String code) async =>
+      (await _request('POST', '/auth/mfa/verify', data: {'challengeToken': challengeToken, 'code': code})) as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>> beginRequiredMfa(String setupToken) =>
-      _request('POST', '/auth/mfa/setup-required', data: {'setupToken': setupToken});
+  Future<Map<String, dynamic>> beginRequiredMfa(String setupToken) async =>
+      (await _request('POST', '/auth/mfa/setup-required', data: {'setupToken': setupToken})) as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>> confirmRequiredMfa(String setupToken, String code) =>
-      _request('POST', '/auth/mfa/confirm-required', data: {'setupToken': setupToken, 'code': code});
+  Future<Map<String, dynamic>> confirmRequiredMfa(String setupToken, String code) async =>
+      (await _request('POST', '/auth/mfa/confirm-required', data: {'setupToken': setupToken, 'code': code})) as Map<String, dynamic>;
 
   Future<void> acceptSession(Map<String, dynamic> response) async {
     final token = response['accessToken'] as String?;
@@ -91,14 +91,13 @@ class HookdApi {
   }
 
   Future<List<dynamic>> platforms(String workspaceId) async =>
-      (await _request('GET', '/platforms/workspaces/$workspaceId', authenticated: true))['data'] as List<dynamic>? ??
-      (await _request('GET', '/platforms/workspaces/$workspaceId', authenticated: true))['platforms'] as List<dynamic>? ?? [];
+      (await _request('GET', '/platforms/workspaces/$workspaceId', authenticated: true)) as List<dynamic>;
 
   Future<List<dynamic>> accounts(String workspaceId) async =>
-      (await _request('GET', '/platforms/workspaces/$workspaceId/accounts', authenticated: true))['data'] as List<dynamic>? ?? [];
+      (await _request('GET', '/platforms/workspaces/$workspaceId/accounts', authenticated: true)) as List<dynamic>;
 
-  Future<Map<String, dynamic>> media(String workspaceId) =>
-      _request('GET', '/platforms/workspaces/$workspaceId/media?limit=30', authenticated: true);
+  Future<Map<String, dynamic>> media(String workspaceId) async =>
+      (await _request('GET', '/platforms/workspaces/$workspaceId/media?limit=30', authenticated: true)) as Map<String, dynamic>;
 
   Future<void> logout() async {
     try { await _request('POST', '/auth/logout'); } finally { await _clearToken(); }
