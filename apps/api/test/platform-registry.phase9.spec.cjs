@@ -6,6 +6,7 @@ function fixture({ membership = { role: 'OWNER', workspace: { status: 'ACTIVE' }
   const prisma = {
     workspaceMembership: { findUnique: async () => membership },
     youTubeCredential: { findUnique: async () => credential },
+    platformAccount: { findFirst: async () => null },
   };
   return new PlatformRegistryService(prisma);
 }
@@ -26,9 +27,9 @@ test('platform registry is workspace-member scoped and reports honest platform c
     assert.deepEqual(platforms.map(item => item.platform), ['YOUTUBE', 'TIKTOK', 'INSTAGRAM']);
     assert.equal(platforms[0].state, 'AVAILABLE');
     assert.equal(platforms[0].implemented, true);
-    assert.equal(platforms[1].state, 'NOT_IMPLEMENTED');
-    assert.equal(platforms[2].state, 'NOT_IMPLEMENTED');
-    assert.deepEqual(platforms[1].capabilities, []);
+    assert.equal(platforms[1].state, 'NOT_CONFIGURED');
+    assert.equal(platforms[2].state, 'NOT_CONFIGURED');
+    assert.deepEqual(platforms[1].capabilities, ['PROFILE_READ', 'PUBLIC_MEDIA_READ']);
     assert.ok(platforms[1].unavailableCapabilities.includes('OWNED_MEDIA_INSIGHTS'));
     assert.ok(!JSON.stringify(platforms).includes('test-secret'));
   } finally {
