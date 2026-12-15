@@ -110,6 +110,24 @@ class HookdApi {
   Future<Map<String, dynamic>> media(String workspaceId) async =>
       (await _request('GET', '/platforms/workspaces/$workspaceId/media?limit=30', authenticated: true)) as Map<String, dynamic>;
 
+  Future<List<dynamic>> savedItems(String workspaceId) async =>
+      (await _request('GET', '/dashboard/workspaces/$workspaceId/saved', authenticated: true)) as List<dynamic>;
+
+  Future<List<dynamic>> analysisHistory(String workspaceId) async {
+    final result = await _request('GET', '/upload-intelligence/workspaces/$workspaceId/analyses', authenticated: true);
+    if (result is List<dynamic>) return result;
+    if (result is Map<String, dynamic>) return result['items'] as List<dynamic>? ?? [];
+    return [];
+  }
+
+  Future<Map<String, dynamic>> discoverIdea(String workspaceId, String idea) async =>
+      (await _request('POST', '/intelligence/workspaces/$workspaceId/discovery/ideas', authenticated: true, data: {
+        'idea': idea, 'interests': idea, 'skills': '', 'intendedAudience': '', 'goals': 'Build a sustainable creator channel',
+      })) as Map<String, dynamic>;
+
+  Future<void> syncAccount(String workspaceId, String accountId) async {
+    await _request('POST', '/platforms/workspaces/$workspaceId/accounts/$accountId/sync', authenticated: true);
+  }
   Future<void> logout() async {
     try { await _request('POST', '/auth/logout'); } finally { await _clearToken(); }
   }

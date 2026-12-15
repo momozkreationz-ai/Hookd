@@ -35,6 +35,7 @@ class _HookdHomeState extends State<HookdHome> {
   final email = TextEditingController();
   final password = TextEditingController();
   final code = TextEditingController();
+  final idea = TextEditingController();
   bool busy = false;
   String? error;
   String? challengeToken;
@@ -45,6 +46,9 @@ class _HookdHomeState extends State<HookdHome> {
   List<dynamic> platforms = [];
   List<dynamic> accounts = [];
   List<dynamic> media = [];
+  List<dynamic> savedItems = [];
+  List<dynamic> analysisHistory = [];
+  Map<String, dynamic>? ideaResult;
 
   Future<void> run(Future<void> Function() action) async {
     setState(() { busy = true; error = null; });
@@ -101,6 +105,9 @@ class _HookdHomeState extends State<HookdHome> {
     accounts = results[1] as List<dynamic>;
     final response = results[2] as Map<String, dynamic>;
     media = response['items'] as List<dynamic>? ?? [];
+    savedItems = await widget.api.savedItems(workspaceId!).catchError((_) => <dynamic>[]);
+    analysisHistory = await widget.api.analysisHistory(workspaceId!).catchError((_) => <dynamic>[]);
+    ideaResult = null;
   }
 
   Future<void> refresh() => run(loadWorkspace);
@@ -124,7 +131,7 @@ class _HookdHomeState extends State<HookdHome> {
     });
   }
   @override
-  void dispose() { email.dispose(); password.dispose(); code.dispose(); super.dispose(); }
+  void dispose() { email.dispose(); password.dispose(); code.dispose(); idea.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
@@ -224,6 +231,24 @@ class _HookdHomeState extends State<HookdHome> {
         ),
       )),
       if (media.isEmpty) const Padding(padding: EdgeInsets.all(18), child: Text('No media synced yet. Connect an approved platform account and sync it to see creator content here.', textAlign: TextAlign.center)),
+      const SizedBox(height: 18),
+      Text('Creator research', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 8),
+      TextField(controller: idea, decoration: const InputDecoration(labelText: 'Describe a niche or content idea', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      FilledButton(onPressed: busy || idea.text.trim().isEmpty ? null : () => run(() async { ideaResult = await widget.api.discoverIdea(workspaceId!, idea.text.trim()); }), child: const Text('Explore this idea')),
+      if (ideaResult != null) Card(child: Padding(padding: const EdgeInsets.all(12), child: SelectableText(ideaResult.toString()))),
+      const SizedBox(height: 18),
+      Text('Saved workspace items · ${savedItems.length}', style: Theme.of(context).textTheme.titleLarge),
+      ...savedItems.map((item) => ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.bookmark_outline), title: Text(item['title']?.toString() ?? 'Saved item'), subtitle: Text(item['itemType']?.toString() ?? ''))),
+      if (savedItems.isEmpty) const Text('No saved ideas yet.', style: TextStyle(color: Colors.white54)),
+      const SizedBox(height: 18),
+      Text('Upload analysis history · ${analysisHistory.length}', style: Theme.of(context).textTheme.titleLarge),
+      ...analysisHistory.take(10).map((item) => ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.video_library_outlined), title: Text(item['title']?.toString() ?? item['fileName']?.toString() ?? 'Video analysis'), subtitle: Text(item['status']?.toString() ?? 'Unknown status'))),
+      if (analysisHistory.isEmpty) const Text('No upload analyses yet.', style: TextStyle(color: Colors.white54)),
+      const SizedBox(height: 18),
+      Text('Sync connected accounts', style: Theme.of(context).textTheme.titleLarge),
+      ...accounts.map((a) => ListTile(contentPadding: EdgeInsets.zero, title: Text(a['displayName']?.toString() ?? a['username']?.toString() ?? 'Creator account'), subtitle: Text(a['platform']?.toString() ?? ''), trailing: IconButton(onPressed: busy ? null : () => run(() async { await widget.api.syncAccount(workspaceId!, a['id'].toString()); await loadWorkspace(); }), icon: const Icon(Icons.sync)))),
     ]),
   );
 
