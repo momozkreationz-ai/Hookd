@@ -152,7 +152,8 @@ export class PlatformOAuthService {
     accessTokenExpiresAt: Date | null; refreshTokenExpiresAt: Date | null;
   }): Promise<string> {
     const now = new Date();
-    if (!account.accessTokenExpiresAt || account.accessTokenExpiresAt.getTime() > now.getTime() + 10 * 60 * 1000) {
+    const refreshWindowMs = account.platform === 'INSTAGRAM' ? 7 * 24 * 60 * 60 * 1000 : 10 * 60 * 1000;
+    if (!account.accessTokenExpiresAt || account.accessTokenExpiresAt.getTime() > now.getTime() + refreshWindowMs) {
       return this.decrypt(account.accessTokenEncrypted);
     }
     if (account.platform === 'INSTAGRAM') {
