@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, Post, Query, Redirect, UseGuards } from '@nestjs/common';
 import { CreatorPlatform } from '@prisma/client';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
@@ -64,7 +64,17 @@ export class PlatformsController {
   }
 
   @Get('oauth/:platform/callback')
-  callback(@Param('platform') platform: string, @Query('code') code: string, @Query('state') state: string, @Query('error') error?: string) {
-    return this.oauth.callback(parsePlatform(platform), code, state, error);
+  @Redirect()
+  async callback(@Param('platform') platform: string, @Query('code') code: string, @Query('state') state: string, @Query('error') error?: string) {
+    const target = new URL('/', process.env.APP_WEB_URL || 'http://localhost:3000');
+    try {
+      await this.oauth.callback(parsePlatform(platform), code, state, error);
+      target.searchParams.set('platform_connection', 'success');
+      target.searchParams.set('platform', platform.toLowerCase());
+    } catch {
+      target.searchParams.set('platform_connection', 'failed');
+      target.searchParams.set('platform', platform.toLowerCase());
+    }
+    return { url: target.toString(), statusCode: 302 };
   }
 }

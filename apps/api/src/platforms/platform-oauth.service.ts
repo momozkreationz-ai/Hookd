@@ -43,13 +43,13 @@ export class PlatformOAuthService {
     return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
   }
 
-  private async membership(userId: string, workspaceId: string) {
+  private async membership(userId: string, workspaceId: string, requireWriteAccess = true) {
     const membership = await this.prisma.workspaceMembership.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
       include: { workspace: { select: { status: true } } },
     });
     if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
-    if (!['OWNER', 'ADMIN', 'EDITOR'].includes(membership.role)) throw new ForbiddenException('You do not have permission to manage platform connections');
+    if (requireWriteAccess && !['OWNER', 'ADMIN', 'EDITOR'].includes(membership.role)) throw new ForbiddenException('You do not have permission to manage platform connections');
   }
 
   async authorizationUrl(userId: string, workspaceId: string, platform: CreatorPlatform) {
@@ -322,7 +322,7 @@ export class PlatformOAuthService {
   }
 
   async listAccounts(userId: string, workspaceId: string) {
-    await this.membership(userId, workspaceId);
+    await this.membership(userId, workspaceId, false);
     return this.prisma.platformAccount.findMany({
       where: { workspaceId, revokedAt: null },
       select: { id: true, platform: true, externalAccountId: true, displayName: true, username: true, profileImageUrl: true, scopes: true, accessTokenExpiresAt: true, lastSyncedAt: true, createdAt: true },
