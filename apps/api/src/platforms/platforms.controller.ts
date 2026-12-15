@@ -3,6 +3,7 @@ import { CreatorPlatform } from '@prisma/client';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
 import { PlatformOAuthService } from './platform-oauth.service';
+import { PlatformAnalyticsService } from './platform-analytics.service';
 import { PlatformRegistryService } from './platform-registry.service';
 
 const parsePlatform = (value: string): CreatorPlatform => {
@@ -13,7 +14,7 @@ const parsePlatform = (value: string): CreatorPlatform => {
 
 @Controller('platforms')
 export class PlatformsController {
-  constructor(private readonly registry: PlatformRegistryService, private readonly oauth: PlatformOAuthService) {}
+  constructor(private readonly registry: PlatformRegistryService, private readonly oauth: PlatformOAuthService, private readonly analytics: PlatformAnalyticsService) {}
 
   @Get('workspaces/:workspaceId')
   @UseGuards(AccessTokenGuard)
@@ -21,6 +22,23 @@ export class PlatformsController {
     return this.registry.listForWorkspace(user.sub, workspaceId);
   }
 
+  @Get('workspaces/:workspaceId/media')
+  @UseGuards(AccessTokenGuard)
+  media(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('platform') platform?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const normalizedPlatform = platform?.toUpperCase();
+    if (normalizedPlatform && !['YOUTUBE', 'TIKTOK', 'INSTAGRAM'].includes(normalizedPlatform)) throw new BadRequestException('Platform must be YOUTUBE, TIKTOK, or INSTAGRAM');
+    const parsedLimit = limit === undefined ? 25 : Number(limit);
+    const parsedOffset = offset === undefined ? 0 : Number(offset);
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) throw new BadRequestException('limit must be an integer from 1 to 100');
+    if (!Number.isInteger(parsedOffset) || parsedOffset < 0) throw new BadRequestException('offset must be a non-negative integer');
+    return this.analytics.listWorkspaceMedia(user.sub, workspaceId, { platform: normalizedPlatform as CreatorPlatform | undefined, limit: parsedLimit, offset: parsedOffset });
+  }
   @Get('workspaces/:workspaceId/accounts')
   @UseGuards(AccessTokenGuard)
   accounts(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
