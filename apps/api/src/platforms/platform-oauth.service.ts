@@ -64,7 +64,7 @@ export class PlatformOAuthService {
     url.searchParams.set('redirect_uri', config.redirectUri);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('state', state);
-    url.searchParams.set('scope', platform === 'TIKTOK' ? 'user.info.basic,video.list' : 'instagram_business_basic');
+    url.searchParams.set('scope', platform === 'TIKTOK' ? 'user.info.basic,user.info.profile,video.list' : 'instagram_business_basic');
     if (platform === 'TIKTOK') url.searchParams.set('disable_auto_auth', '1');
     return { platform, authorizationUrl: url.toString(), expiresInSeconds: 600 };
   }
@@ -88,7 +88,7 @@ export class PlatformOAuthService {
     if (!externalId) throw new BadRequestException('The platform profile did not include a stable account identifier');
     await this.membership(record.userId, record.workspaceId);
 
-    const scopes = (token.scope ?? (platform === 'TIKTOK' ? 'user.info.basic,video.list' : 'instagram_business_basic')).split(/[ ,]+/).filter(Boolean);
+    const scopes = (token.scope ?? (platform === 'TIKTOK' ? 'user.info.basic,user.info.profile,video.list' : 'instagram_business_basic')).split(/[ ,]+/).filter(Boolean);
     const accessExpiresAt = token.expires_in ? new Date(Date.now() + token.expires_in * 1000) : null;
     const refreshExpiresAt = token.refresh_expires_in ? new Date(Date.now() + token.refresh_expires_in * 1000) : null;
     const account = await this.prisma.platformAccount.upsert({

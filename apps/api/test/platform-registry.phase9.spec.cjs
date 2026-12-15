@@ -29,7 +29,7 @@ test('platform registry is workspace-member scoped and reports honest platform c
     assert.equal(platforms[0].implemented, true);
     assert.equal(platforms[1].state, 'NOT_CONFIGURED');
     assert.equal(platforms[2].state, 'NOT_CONFIGURED');
-    assert.deepEqual(platforms[1].capabilities, ['PROFILE_READ', 'PUBLIC_MEDIA_READ']);
+    assert.deepEqual(platforms[1].capabilities, ['PROFILE_READ', 'OWNED_MEDIA_READ']);
     assert.ok(platforms[1].unavailableCapabilities.includes('OWNED_MEDIA_INSIGHTS'));
     assert.ok(!JSON.stringify(platforms).includes('test-secret'));
   } finally {
