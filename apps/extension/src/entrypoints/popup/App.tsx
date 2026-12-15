@@ -291,7 +291,7 @@ export default function App() {
       {!session ? (mfaChallengeToken || mfaSetupToken ? <form onSubmit={verifyMfa}>
         <strong style={{ fontSize: 13 }}>{mfaSetupToken ? 'Secure your account with MFA' : 'Verify your identity'}</strong>
         {mfaSecret && <p style={{ color: '#a8b6cc', fontSize: 11 }}>Add this setup key to your authenticator app: <b>{mfaSecret}</b></p>}
-        <label style={{ display: 'block', marginTop: 12, fontSize: 12 }}>Authenticator code<input required inputMode="numeric" autoComplete="one-time-code" value={mfaCode} onChange={e => setMfaCode(e.target.value)} maxLength={6} style={inputStyle} /></label>
+        <label style={{ display: 'block', marginTop: 12, fontSize: 12 }}>Authenticator code<input required={!mfaRecoveryCode} inputMode="numeric" autoComplete="one-time-code" value={mfaCode} onChange={e => setMfaCode(e.target.value)} maxLength={6} style={inputStyle} /></label>
         {mfaChallengeToken && <label style={{ display: 'block', marginTop: 10, fontSize: 12 }}>Or use a recovery code<input value={mfaRecoveryCode} onChange={e => setMfaRecoveryCode(e.target.value)} style={inputStyle} /></label>}
         <button disabled={busy || (mfaChallengeToken ? !mfaCode && !mfaRecoveryCode : mfaCode.length !== 6)} style={buttonStyle}>{busy ? 'Verifying…' : 'Verify and continue'}</button>
       </form> : <form onSubmit={signIn}>

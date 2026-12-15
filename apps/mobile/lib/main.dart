@@ -234,7 +234,7 @@ class _HookdHomeState extends State<HookdHome> {
       const SizedBox(height: 18),
       Text('Creator research', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 8),
-      TextField(controller: idea, decoration: const InputDecoration(labelText: 'Describe a niche or content idea', border: OutlineInputBorder())),
+      TextField(controller: idea, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Describe a niche or content idea', border: OutlineInputBorder())),
       const SizedBox(height: 8),
       FilledButton(onPressed: busy || idea.text.trim().isEmpty ? null : () => run(() async { ideaResult = await widget.api.discoverIdea(workspaceId!, idea.text.trim()); }), child: const Text('Explore this idea')),
       if (ideaResult != null) Card(child: Padding(padding: const EdgeInsets.all(12), child: SelectableText(ideaResult.toString()))),
