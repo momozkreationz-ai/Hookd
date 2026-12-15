@@ -13,7 +13,7 @@ class HookdApi {
   static Future<HookdApi> create() async {
     const baseUrl = String.fromEnvironment(
       'HOOKD_API_BASE_URL',
-      defaultValue: 'http://10.0.2.2:3000/api',
+      defaultValue: 'http://10.0.2.2:3000/api/v1',
     );
     final directory = await getApplicationDocumentsDirectory();
     final jar = PersistCookieJar(

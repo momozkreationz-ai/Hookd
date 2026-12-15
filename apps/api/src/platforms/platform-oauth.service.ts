@@ -332,12 +332,35 @@ export class PlatformOAuthService {
 
   async disconnect(userId: string, workspaceId: string, accountId: string) {
     await this.membership(userId, workspaceId);
+    const account = await this.prisma.platformAccount.findFirst({ where: { id: accountId, workspaceId, revokedAt: null } });
+    if (!account) throw new NotFoundException('Connected platform account not found');
+
+    let providerRevocation = 'NOT_SUPPORTED_BY_CONNECTOR';
+    if (account.platform === 'TIKTOK') {
+      try {
+        const config = this.config('TIKTOK');
+        const form = new URLSearchParams({
+          client_key: config.clientId,
+          client_secret: config.clientSecret,
+          token: this.decrypt(account.accessTokenEncrypted),
+        });
+        const response = await fetch('https://open.tiktokapis.com/v2/oauth/revoke/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Cache-Control': 'no-cache' },
+          body: form,
+        });
+        providerRevocation = response.ok ? 'REVOKED' : 'FAILED';
+      } catch {
+        providerRevocation = 'FAILED';
+      }
+    }
+
     const result = await this.prisma.platformAccount.updateMany({
       where: { id: accountId, workspaceId, revokedAt: null },
       data: { revokedAt: new Date(), accessTokenEncrypted: 'revoked', refreshTokenEncrypted: null },
     });
     if (result.count !== 1) throw new NotFoundException('Connected platform account not found');
     await this.prisma.auditLog.create({ data: { workspaceId, actorUserId: userId, action: 'platform.account.disconnected', resource: 'platform_account', resourceId: accountId } });
-    return { success: true };
+    return { success: true, providerRevocation };
   }
 }

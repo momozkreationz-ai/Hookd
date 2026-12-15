@@ -13,6 +13,18 @@ Expand Hookd beyond its YouTube-first foundation without weakening the existing 
 - Keep development and CI on free/local resources. No provider provisioning, paid API usage, public beta, or payment activation without explicit approval.
 - Implement and validate the entire phase as one coordinated pull request; do not split into cosmetic mini-phases.
 
+## Current branch implementation notes
+
+The private Phase 9 branch now contains:
+- Additive platform account, OAuth state, media, and metric-snapshot tables.
+- Workspace-scoped TikTok and Instagram authorization, encrypted server-side tokens, single-use state, account listing, media sync, local disconnect, and audit events.
+- TikTok access-token refresh with refresh-token rotation and provider-side revocation on disconnect.
+- Instagram short-lived-to-long-lived token exchange and refresh before expiry.
+- A normalized workspace media endpoint covering YouTube, TikTok, and Instagram with source provenance and explicit metric availability.
+- Web dashboard, browser extension, and Flutter companion surfaces for platform status and creator media; the extension and mobile client use the existing workspace authentication and MFA flow.
+
+External credentials, TikTok scope approval, Meta app setup/review, and live provider-account verification are not available from repository CI and remain explicit prerequisites. Instagram disconnect currently invalidates the Hookd-side credential; the connector does not claim remote provider revocation. No live accounts, provider metrics, or production configuration are simulated.
+
 ## Integrated delivery scope
 
 ### 1. Platform-neutral integration foundation

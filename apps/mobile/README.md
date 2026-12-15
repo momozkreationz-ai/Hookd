@@ -9,7 +9,7 @@ Install Flutter 3.24 or newer, then run:
 ```sh
 cd apps/mobile
 flutter pub get
-flutter run --dart-define=HOOKD_API_BASE_URL=https://your-hookd-api.example/api
+flutter run --dart-define=HOOKD_API_BASE_URL=https://your-hookd-api.example/api/v1
 ```
 
 For an Android emulator against a local API, the default API URL is `http://10.0.2.2:3000/api`. Physical devices must use a reachable HTTPS API URL.
