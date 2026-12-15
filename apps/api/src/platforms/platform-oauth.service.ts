@@ -74,10 +74,14 @@ export class PlatformOAuthService {
     if (!code || !state) throw new BadRequestException('OAuth code and state are required');
     const record = await this.prisma.platformOAuthState.findUnique({ where: { stateHash: hash(state) } });
     if (!record || record.platform !== platform || record.consumedAt || record.expiresAt <= new Date()) throw new UnauthorizedException('Platform authorization state is invalid, expired, or already used');
+    const providerConfig = this.config(platform);
     const claimed = await this.prisma.platformOAuthState.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
     if (claimed.count !== 1) throw new UnauthorizedException('Platform authorization state has already been used');
 
-    const token = await this.exchangeCode(platform, code, this.config(platform));
+    const token = await this.exchangeCode(platform, code, {
+      ...providerConfig,
+      redirectUri: record.redirectUri ?? providerConfig.redirectUri,
+    });
     if (!token.access_token) throw new UnauthorizedException('The platform did not return an access token');
     const profile = await this.fetchProfile(platform, token.access_token);
     const externalId = String(platform === 'TIKTOK' ? (profile.open_id ?? token.open_id ?? '') : (profile.user_id ?? profile.id ?? token.user_id ?? ''));
@@ -136,12 +140,74 @@ export class PlatformOAuthService {
     return body.data;
   }
 
+  private async getUsableAccessToken(account: {
+    id: string; platform: CreatorPlatform; accessTokenEncrypted: string; refreshTokenEncrypted: string | null;
+    accessTokenExpiresAt: Date | null; refreshTokenExpiresAt: Date | null;
+  }): Promise<string> {
+    const now = new Date();
+    if (!account.accessTokenExpiresAt || account.accessTokenExpiresAt.getTime() > now.getTime() + 10 * 60 * 1000) {
+      return this.decrypt(account.accessTokenEncrypted);
+    }
+    if (account.platform !== 'TIKTOK' || !account.refreshTokenEncrypted ||
+        (account.refreshTokenExpiresAt && account.refreshTokenExpiresAt <= now)) {
+      throw new UnauthorizedException('Platform access has expired; reconnect this account to continue syncing');
+    }
+
+    const config = this.config(account.platform);
+    const refreshToken = this.decrypt(account.refreshTokenEncrypted);
+    const form = new URLSearchParams({
+      client_key: config.clientId,
+      client_secret: config.clientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    });
+    let refreshed: ProviderToken | null = null;
+    try {
+      const response = await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Cache-Control': 'no-cache' },
+        body: form,
+      });
+      const body = await response.json() as ProviderToken & { error?: string; error_description?: string };
+      if (response.ok && body.access_token && body.refresh_token) refreshed = body;
+    } catch {
+      // A concurrent request may already have rotated the refresh token. Re-read below.
+    }
+
+    if (!refreshed) {
+      const latest = await this.prisma.platformAccount.findUnique({ where: { id: account.id } });
+      if (latest && !latest.revokedAt && latest.accessTokenExpiresAt && latest.accessTokenExpiresAt > new Date()) {
+        return this.decrypt(latest.accessTokenEncrypted);
+      }
+      throw new UnauthorizedException('TikTok refresh failed; reconnect the account to continue syncing');
+    }
+
+    const accessExpiresAt = refreshed.expires_in ? new Date(Date.now() + refreshed.expires_in * 1000) : null;
+    const refreshExpiresAt = refreshed.refresh_expires_in ? new Date(Date.now() + refreshed.refresh_expires_in * 1000) : null;
+    const rotated = await this.prisma.platformAccount.updateMany({
+      where: { id: account.id, revokedAt: null, accessTokenEncrypted: account.accessTokenEncrypted, refreshTokenEncrypted: account.refreshTokenEncrypted },
+      data: {
+        accessTokenEncrypted: this.encrypt(refreshed.access_token!),
+        refreshTokenEncrypted: this.encrypt(refreshed.refresh_token!),
+        accessTokenExpiresAt: accessExpiresAt,
+        refreshTokenExpiresAt: refreshExpiresAt,
+        scopes: refreshed.scope ? refreshed.scope.split(/[ ,]+/).filter(Boolean) : undefined,
+      },
+    });
+    if (rotated.count === 1) return refreshed.access_token!;
+
+    const latest = await this.prisma.platformAccount.findUnique({ where: { id: account.id } });
+    if (latest && !latest.revokedAt && latest.accessTokenExpiresAt && latest.accessTokenExpiresAt > new Date()) {
+      return this.decrypt(latest.accessTokenEncrypted);
+    }
+    throw new UnauthorizedException('TikTok token rotation conflicted; reconnect the account to continue syncing');
+  }
+
   async syncMedia(userId: string, workspaceId: string, accountId: string) {
     await this.membership(userId, workspaceId);
     const account = await this.prisma.platformAccount.findFirst({ where: { id: accountId, workspaceId, revokedAt: null } });
     if (!account) throw new NotFoundException('Connected platform account not found');
-    if (account.accessTokenExpiresAt && account.accessTokenExpiresAt <= new Date()) throw new UnauthorizedException('Platform access token has expired; reconnect the account to continue syncing');
-    const accessToken = this.decrypt(account.accessTokenEncrypted);
+    const accessToken = await this.getUsableAccessToken(account);
     let items: Array<{ id: string; title?: string; caption?: string; media_type?: string; permalink?: string; thumbnail_url?: string; cover_image_url?: string; published_at?: string; timestamp?: string; view_count?: number; like_count?: number; comment_count?: number; share_count?: number; saves?: number }> = [];
 
     if (account.platform === 'TIKTOK') {
