@@ -1,9 +1,9 @@
 FROM node:22-alpine AS build
 WORKDIR /workspace
 RUN corepack enable
-COPY package.json pnpm-workspace.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/api/package.json apps/api/package.json
-RUN pnpm install --filter @hookd/api... --no-frozen-lockfile
+RUN pnpm install --filter @hookd/api... --frozen-lockfile
 COPY tsconfig.base.json tsconfig.base.json
 COPY apps/api apps/api
 WORKDIR /workspace/apps/api
