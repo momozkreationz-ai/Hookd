@@ -1,0 +1,106 @@
+import 'package:cookie_jar/cookie_jar.dart';
+import 'package:dio/dio.dart';
+import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
+
+class HookdApi {
+  HookdApi._(this._dio, this._storage);
+  final Dio _dio;
+  final FlutterSecureStorage _storage;
+  static const _tokenKey = 'hookd_access_token';
+
+  static Future<HookdApi> create() async {
+    const baseUrl = String.fromEnvironment(
+      'HOOKD_API_BASE_URL',
+      defaultValue: 'http://10.0.2.2:3000/api',
+    );
+    final directory = await getApplicationDocumentsDirectory();
+    final jar = PersistCookieJar(
+      storage: FileStorage('${directory.path}/hookd_cookies'),
+      ignoreExpires: false,
+    );
+    final dio = Dio(BaseOptions(
+      baseUrl: baseUrl,
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 25),
+      headers: {'Content-Type': 'application/json'},
+    ));
+    dio.interceptors.add(CookieManager(jar));
+    return HookdApi._(dio, const FlutterSecureStorage());
+  }
+
+  Future<String?> get accessToken => _storage.read(key: _tokenKey);
+  Future<void> _saveToken(String token) => _storage.write(key: _tokenKey, value: token);
+  Future<void> _clearToken() => _storage.delete(key: _tokenKey);
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? data,
+    bool authenticated = false,
+    bool retryRefresh = true,
+  }) async {
+    final headers = <String, dynamic>{};
+    if (authenticated) {
+      final token = await accessToken;
+      if (token != null) headers['Authorization'] = 'Bearer $token';
+    }
+    try {
+      final response = await _dio.request<Map<String, dynamic>>(
+        path,
+        data: data,
+        options: Options(method: method, headers: headers),
+      );
+      return response.data ?? <String, dynamic>{};
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401 && authenticated && retryRefresh) {
+        try {
+          final refreshed = await _request('POST', '/auth/refresh', retryRefresh: false);
+          final token = refreshed['accessToken'] as String?;
+          if (token == null) rethrow;
+          await _saveToken(token);
+          return _request(method, path, data: data, authenticated: true, retryRefresh: false);
+        } catch (_) {
+          await _clearToken();
+          rethrow;
+        }
+      }
+      final body = error.response?.data;
+      final message = body is Map ? body['message']?.toString() : null;
+      throw Exception(message ?? error.message ?? 'Hookd request failed');
+    }
+  }
+
+  Future<Map<String, dynamic>> login(String email, String password) =>
+      _request('POST', '/auth/login', data: {'email': email, 'password': password});
+
+  Future<Map<String, dynamic>> verifyMfa(String challengeToken, String code) =>
+      _request('POST', '/auth/mfa/verify', data: {'challengeToken': challengeToken, 'code': code});
+
+  Future<Map<String, dynamic>> beginRequiredMfa(String setupToken) =>
+      _request('POST', '/auth/mfa/setup-required', data: {'setupToken': setupToken});
+
+  Future<Map<String, dynamic>> confirmRequiredMfa(String setupToken, String code) =>
+      _request('POST', '/auth/mfa/confirm-required', data: {'setupToken': setupToken, 'code': code});
+
+  Future<void> acceptSession(Map<String, dynamic> response) async {
+    final token = response['accessToken'] as String?;
+    if (token == null) throw Exception('The API did not return an access token.');
+    await _saveToken(token);
+  }
+
+  Future<List<dynamic>> platforms(String workspaceId) async =>
+      (await _request('GET', '/platforms/workspaces/$workspaceId', authenticated: true))['data'] as List<dynamic>? ??
+      (await _request('GET', '/platforms/workspaces/$workspaceId', authenticated: true))['platforms'] as List<dynamic>? ?? [];
+
+  Future<List<dynamic>> accounts(String workspaceId) async =>
+      (await _request('GET', '/platforms/workspaces/$workspaceId/accounts', authenticated: true))['data'] as List<dynamic>? ?? [];
+
+  Future<Map<String, dynamic>> media(String workspaceId) =>
+      _request('GET', '/platforms/workspaces/$workspaceId/media?limit=30', authenticated: true);
+
+  Future<void> logout() async {
+    try { await _request('POST', '/auth/logout'); } finally { await _clearToken(); }
+  }
+}
