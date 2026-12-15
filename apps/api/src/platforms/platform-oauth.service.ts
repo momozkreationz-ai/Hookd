@@ -125,9 +125,16 @@ export class PlatformOAuthService {
     }
     form.set('client_id', config.clientId);
     const response = await fetch('https://api.instagram.com/oauth/access_token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
-    const body = await response.json() as ProviderToken;
-    if (!response.ok || !body.access_token) throw new UnauthorizedException('Instagram token exchange failed');
-    return body;
+    const shortLived = await response.json() as ProviderToken;
+    if (!response.ok || !shortLived.access_token) throw new UnauthorizedException('Instagram token exchange failed');
+    const longLivedUrl = new URL('https://graph.instagram.com/access_token');
+    longLivedUrl.searchParams.set('grant_type', 'ig_exchange_token');
+    longLivedUrl.searchParams.set('client_secret', config.clientSecret);
+    longLivedUrl.searchParams.set('access_token', shortLived.access_token);
+    const longLivedResponse = await fetch(longLivedUrl);
+    const longLived = await longLivedResponse.json() as ProviderToken;
+    if (!longLivedResponse.ok || !longLived.access_token) throw new UnauthorizedException('Instagram long-lived token exchange failed');
+    return { ...longLived, user_id: shortLived.user_id, scope: shortLived.scope };
   }
 
   private async fetchProfile(platform: CreatorPlatform, accessToken: string): Promise<ProviderProfile> {
@@ -148,6 +155,33 @@ export class PlatformOAuthService {
     if (!account.accessTokenExpiresAt || account.accessTokenExpiresAt.getTime() > now.getTime() + 10 * 60 * 1000) {
       return this.decrypt(account.accessTokenEncrypted);
     }
+    if (account.platform === 'INSTAGRAM') {
+      // Instagram Login long-lived tokens can be refreshed while still valid and after their first day.
+      // Refresh near expiry (within seven days), which guarantees the token is older than 24 hours.
+      const refreshUrl = new URL('https://graph.instagram.com/refresh_access_token');
+      refreshUrl.searchParams.set('grant_type', 'ig_refresh_token');
+      refreshUrl.searchParams.set('access_token', this.decrypt(account.accessTokenEncrypted));
+      let refreshedInstagram: ProviderToken | null = null;
+      try {
+        const response = await fetch(refreshUrl);
+        const body = await response.json() as ProviderToken;
+        if (response.ok && body.access_token) refreshedInstagram = body;
+      } catch {
+        // A concurrent request may already have refreshed the token. Re-read below.
+      }
+      if (refreshedInstagram?.access_token) {
+        const expiresAt = refreshedInstagram.expires_in ? new Date(Date.now() + refreshedInstagram.expires_in * 1000) : null;
+        const updated = await this.prisma.platformAccount.updateMany({
+          where: { id: account.id, revokedAt: null, accessTokenEncrypted: account.accessTokenEncrypted },
+          data: { accessTokenEncrypted: this.encrypt(refreshedInstagram.access_token), accessTokenExpiresAt: expiresAt },
+        });
+        if (updated.count === 1) return refreshedInstagram.access_token;
+      }
+      const latest = await this.prisma.platformAccount.findUnique({ where: { id: account.id } });
+      if (latest && !latest.revokedAt && latest.accessTokenExpiresAt && latest.accessTokenExpiresAt > new Date()) return this.decrypt(latest.accessTokenEncrypted);
+      throw new UnauthorizedException('Instagram token refresh failed; reconnect the account to continue syncing');
+    }
+
     if (account.platform !== 'TIKTOK' || !account.refreshTokenEncrypted ||
         (account.refreshTokenExpiresAt && account.refreshTokenExpiresAt <= now)) {
       throw new UnauthorizedException('Platform access has expired; reconnect this account to continue syncing');
