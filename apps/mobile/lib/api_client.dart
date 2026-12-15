@@ -47,7 +47,7 @@ class HookdApi {
       if (token != null) headers['Authorization'] = 'Bearer $token';
     }
     try {
-      final response = await _dio.request<Map<String, dynamic>>(
+      final response = await _dio.request<dynamic>(
         path,
         data: data,
         options: Options(method: method, headers: headers),
