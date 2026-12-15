@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreatorPlatform } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CANONICAL_METRICS, normalizeMetricSnapshot } from './platform-normalization';
 
 const METRICS = ['VIEWS', 'LIKES', 'COMMENTS', 'SHARES', 'SAVES', 'REACH', 'IMPRESSIONS'] as const;
 type Metric = typeof METRICS[number];
@@ -50,14 +51,15 @@ export class PlatformAnalyticsService {
     const normalizedOther = platformRows.map((row) => {
       const snapshot = row.snapshots[0];
       const raw = (snapshot?.metrics ?? {}) as Record<string, unknown>;
-      const available = new Set(snapshot?.availableMetrics ?? []);
-      const missing = new Set(snapshot?.missingMetrics ?? METRICS);
-      const metrics = Object.fromEntries(METRICS.map((key) => [
-        key,
-        available.has(key) && typeof raw[key] === 'number'
-          ? { value: raw[key], available: true }
-          : { value: null, available: false, unavailableReason: missing.has(key) ? 'NOT_RETURNED_BY_SOURCE' : 'INVALID_SOURCE_VALUE' },
-      ])) as Record<Metric, { value: number | null; available: boolean; unavailableReason?: string }>;
+      const rawMetrics: Partial<Record<Metric, unknown>> = {};
+      for (const key of snapshot?.availableMetrics ?? []) {
+        if (METRICS.includes(key as Metric)) rawMetrics[key as Metric] = raw[key];
+      }
+      const normalized = normalizeMetricSnapshot(row.account.platform, rawMetrics, {
+        capturedAt: snapshot?.capturedAt,
+        sourceVersion: snapshot?.sourceVersion ?? undefined,
+      });
+      const metrics = normalized.metrics;
       return {
         id: row.id, platform: row.account.platform, account: row.account,
         externalMediaId: row.externalMediaId, title: row.title, caption: row.caption,
@@ -69,16 +71,16 @@ export class PlatformAnalyticsService {
 
     const normalizedYoutube = youtubeRows.map((row) => {
       const snapshot = row.snapshots[0];
-      const raw: Partial<Record<Metric, number | null>> = snapshot ? {
-        VIEWS: Number(snapshot.viewCount), LIKES: snapshot.likeCount === null ? null : Number(snapshot.likeCount),
-        COMMENTS: snapshot.commentCount === null ? null : Number(snapshot.commentCount),
+      const raw: Partial<Record<Metric, unknown>> = snapshot ? {
+        VIEWS: snapshot.viewCount === null || snapshot.viewCount === undefined ? undefined : Number(snapshot.viewCount),
+        LIKES: snapshot.likeCount === null || snapshot.likeCount === undefined ? undefined : Number(snapshot.likeCount),
+        COMMENTS: snapshot.commentCount === null || snapshot.commentCount === undefined ? undefined : Number(snapshot.commentCount),
       } : {};
-      const metrics = Object.fromEntries(METRICS.map((key) => {
-        const value = raw[key];
-        return [key, typeof value === 'number' && Number.isFinite(value) && value >= 0
-          ? { value, available: true }
-          : { value: null, available: false, unavailableReason: 'NOT_RETURNED_BY_SOURCE' }];
-      })) as Record<Metric, { value: number | null; available: boolean; unavailableReason?: string }>;
+      const normalized = normalizeMetricSnapshot('YOUTUBE', raw, {
+        capturedAt: snapshot?.capturedAt,
+        sourceVersion: 'youtube-data-api-v3',
+      });
+      const metrics = normalized.metrics;
       return {
         id: row.id, platform: 'YOUTUBE' as const,
         account: { externalAccountId: row.channel.platformId, displayName: row.channel.title },

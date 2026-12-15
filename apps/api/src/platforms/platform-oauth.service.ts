@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException,
 import { CreatorPlatform } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { CANONICAL_METRICS, normalizeMetricSnapshot } from './platform-normalization';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 type ProviderToken = { access_token?: string; refresh_token?: string; expires_in?: number; refresh_expires_in?: number; user_id?: string | number; open_id?: string; scope?: string };
@@ -297,20 +298,20 @@ export class PlatformOAuthService {
           publishedAt: item.published_at ? new Date(item.published_at) : null, sourceUpdatedAt: new Date(),
         },
       });
+      const sourceVersion = account.platform === 'TIKTOK' ? 'video-list-v2' : 'instagram-login-media-v1';
+      const normalized = normalizeMetricSnapshot(account.platform, {
+        VIEWS: item.view_count, LIKES: item.like_count, COMMENTS: item.comment_count,
+        SHARES: item.share_count, SAVES: item.saves,
+      }, { sourceVersion });
       const metrics: Record<string, number> = {};
-      const availableMetrics: string[] = [];
-      const missingMetrics: string[] = [];
-      const add = (name: string, value: number | undefined) => {
-        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) { metrics[name] = value; availableMetrics.push(name); }
-        else missingMetrics.push(name);
-      };
-      add('VIEWS', item.view_count);
-      add('LIKES', item.like_count);
-      add('COMMENTS', item.comment_count);
-      add('SHARES', item.share_count);
-      add('SAVES', item.saves);
+      const availableMetrics = CANONICAL_METRICS.filter((key) => normalized.metrics[key].available);
+      const missingMetrics = CANONICAL_METRICS.filter((key) => !normalized.metrics[key].available);
+      for (const key of availableMetrics) {
+        const value = normalized.metrics[key].value;
+        if (value !== null) metrics[key] = value;
+      }
       await this.prisma.platformMetricSnapshot.create({
-        data: { mediaItemId: saved.id, source: account.platform, sourceVersion: account.platform === 'TIKTOK' ? 'video-list-v2' : 'instagram-login-media-v1', metrics, availableMetrics, missingMetrics },
+        data: { mediaItemId: saved.id, source: account.platform, sourceVersion, metrics, availableMetrics, missingMetrics },
       });
       savedCount++;
     }
