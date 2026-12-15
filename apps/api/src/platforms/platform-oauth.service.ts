@@ -35,6 +35,14 @@ export class PlatformOAuthService {
     return [iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.');
   }
 
+  private decrypt(value: string) {
+    const [iv, tag, data] = value.split('.');
+    if (!iv || !tag || !data) throw new ServiceUnavailableException('Stored platform credential is malformed');
+    const decipher = createDecipheriv('aes-256-gcm', this.key(), Buffer.from(iv, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+    return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
+  }
+
   private async membership(userId: string, workspaceId: string) {
     const membership = await this.prisma.workspaceMembership.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
@@ -126,6 +134,90 @@ export class PlatformOAuthService {
     const body = await response.json() as { data?: ProviderProfile };
     if (!response.ok || !body.data) throw new UnauthorizedException('Could not retrieve the authorized platform profile');
     return body.data;
+  }
+
+  async syncMedia(userId: string, workspaceId: string, accountId: string) {
+    await this.membership(userId, workspaceId);
+    const account = await this.prisma.platformAccount.findFirst({ where: { id: accountId, workspaceId, revokedAt: null } });
+    if (!account) throw new NotFoundException('Connected platform account not found');
+    if (account.accessTokenExpiresAt && account.accessTokenExpiresAt <= new Date()) throw new UnauthorizedException('Platform access token has expired; reconnect the account to continue syncing');
+    const accessToken = this.decrypt(account.accessTokenEncrypted);
+    let items: Array<{ id: string; title?: string; caption?: string; media_type?: string; permalink?: string; thumbnail_url?: string; cover_image_url?: string; published_at?: string; timestamp?: string; view_count?: number; like_count?: number; comment_count?: number; share_count?: number; saves?: number }> = [];
+
+    if (account.platform === 'TIKTOK') {
+      let cursor: number | undefined;
+      for (let page = 0; page < 5; page++) {
+        const response = await fetch('https://open.tiktokapis.com/v2/video/list/?fields=id,title,video_description,create_time,cover_image_url,share_url,video_duration,view_count,like_count,comment_count,share_count', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ max_count: 20, ...(cursor ? { cursor } : {}) }),
+        });
+        const body = await response.json() as { data?: { videos?: Array<{ id: string; title?: string; video_description?: string; create_time?: number; cover_image_url?: string; share_url?: string; view_count?: number; like_count?: number; comment_count?: number; share_count?: number }>; cursor?: number; has_more?: boolean }; error?: { code?: string } };
+        if (!response.ok || !body.data || (body.error?.code && body.error.code !== 'ok')) throw new ServiceUnavailableException('TikTok video list request failed; verify video.list permission and app approval');
+        items.push(...(body.data.videos ?? []).map(video => ({
+          id: video.id, title: video.title, caption: video.video_description, media_type: 'VIDEO',
+          permalink: video.share_url, thumbnail_url: video.cover_image_url,
+          published_at: video.create_time ? new Date(video.create_time * 1000).toISOString() : undefined,
+          view_count: video.view_count, like_count: video.like_count, comment_count: video.comment_count, share_count: video.share_count,
+        })));
+        if (!body.data.has_more || !body.data.cursor) break;
+        cursor = body.data.cursor;
+      }
+    } else {
+      let next: string | undefined = 'https://graph.instagram.com/me/media?fields=id,caption,media_type,permalink,thumbnail_url,timestamp,like_count,comments_count&limit=50';
+      for (let page = 0; page < 4 && next; page++) {
+        const url = new URL(next);
+        if (url.hostname !== 'graph.instagram.com') throw new ServiceUnavailableException('Instagram returned an unexpected pagination host');
+        const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+        const body = await response.json() as { data?: Array<{ id: string; caption?: string; media_type?: string; permalink?: string; thumbnail_url?: string; timestamp?: string; like_count?: number; comments_count?: number }>; paging?: { next?: string } };
+        if (!response.ok || !body.data) throw new ServiceUnavailableException('Instagram media request failed; verify professional-account eligibility and approved permissions');
+        items.push(...body.data.map(media => ({
+          id: media.id, caption: media.caption, media_type: media.media_type, permalink: media.permalink,
+          thumbnail_url: media.thumbnail_url, published_at: media.timestamp,
+          like_count: media.like_count, comment_count: media.comments_count,
+        })));
+        next = body.paging?.next;
+      }
+    }
+
+    let savedCount = 0;
+    for (const item of items) {
+      const saved = await this.prisma.platformMediaItem.upsert({
+        where: { accountId_externalMediaId: { accountId, externalMediaId: item.id } },
+        create: {
+          accountId, externalMediaId: item.id, title: item.title ?? null, caption: item.caption ?? null,
+          mediaType: item.media_type ?? null, permalink: item.permalink ?? null,
+          thumbnailUrl: item.thumbnail_url ?? null, publishedAt: item.published_at ? new Date(item.published_at) : null,
+          sourceUpdatedAt: new Date(), metadata: {},
+        },
+        update: {
+          title: item.title ?? null, caption: item.caption ?? null, mediaType: item.media_type ?? null,
+          permalink: item.permalink ?? null, thumbnailUrl: item.thumbnail_url ?? null,
+          publishedAt: item.published_at ? new Date(item.published_at) : null, sourceUpdatedAt: new Date(),
+        },
+      });
+      const metrics: Record<string, number> = {};
+      const availableMetrics: string[] = [];
+      const missingMetrics: string[] = [];
+      const add = (name: string, value: number | undefined) => {
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) { metrics[name] = value; availableMetrics.push(name); }
+        else missingMetrics.push(name);
+      };
+      add('VIEWS', item.view_count);
+      add('LIKES', item.like_count);
+      add('COMMENTS', item.comment_count);
+      add('SHARES', item.share_count);
+      add('SAVES', item.saves);
+      await this.prisma.platformMetricSnapshot.create({
+        data: { mediaItemId: saved.id, source: account.platform, sourceVersion: account.platform === 'TIKTOK' ? 'video-list-v2' : 'instagram-login-media-v1', metrics, availableMetrics, missingMetrics },
+      });
+      savedCount++;
+    }
+    await this.prisma.platformAccount.update({ where: { id: accountId }, data: { lastSyncedAt: new Date() } });
+    await this.prisma.auditLog.create({
+      data: { workspaceId, actorUserId: userId, action: 'platform.media.synced', resource: 'platform_account', resourceId: accountId, metadata: { platform: account.platform, mediaFetched: savedCount } },
+    });
+    return { success: true, platform: account.platform, accountId, mediaFetched: savedCount };
   }
 
   async listAccounts(userId: string, workspaceId: string) {
