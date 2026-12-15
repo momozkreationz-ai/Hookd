@@ -112,6 +112,18 @@ class _HookdHomeState extends State<HookdHome> {
   });
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      run(() async {
+        final restored = await widget.api.restoreSession();
+        if (restored == null) return;
+        workspaces = restored['workspaces'] as List<dynamic>;
+        if (workspaces.isNotEmpty) { workspaceId = workspaces.first['id'].toString(); await loadWorkspace(); }
+      });
+    });
+  }
+  @override
   void dispose() { email.dispose(); password.dispose(); code.dispose(); super.dispose(); }
 
   @override

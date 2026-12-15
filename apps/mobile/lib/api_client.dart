@@ -96,6 +96,17 @@ class HookdApi {
   Future<List<dynamic>> accounts(String workspaceId) async =>
       (await _request('GET', '/platforms/workspaces/$workspaceId/accounts', authenticated: true)) as List<dynamic>;
 
+  Future<Map<String, dynamic>?> restoreSession() async {
+    if (await accessToken == null) return null;
+    try {
+      final profile = (await _request('GET', '/auth/me', authenticated: true)) as Map<String, dynamic>;
+      final workspaces = (await _request('GET', '/workspaces', authenticated: true)) as List<dynamic>;
+      return {'profile': profile, 'workspaces': workspaces};
+    } catch (_) {
+      await _clearToken();
+      rethrow;
+    }
+  }
   Future<Map<String, dynamic>> media(String workspaceId) async =>
       (await _request('GET', '/platforms/workspaces/$workspaceId/media?limit=30', authenticated: true)) as Map<String, dynamic>;
 
