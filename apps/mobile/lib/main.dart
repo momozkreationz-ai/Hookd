@@ -180,7 +180,7 @@ class _HookdHomeState extends State<HookdHome> {
       Text('Workspace overview', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
-        value: workspaceId,
+        initialValue: workspaceId,
         decoration: const InputDecoration(labelText: 'Active workspace', border: OutlineInputBorder()),
         items: workspaces.map((w) => DropdownMenuItem(value: w['id'].toString(), child: Text(w['name'].toString()))).toList(),
         onChanged: (value) => run(() async { workspaceId = value; await loadWorkspace(); }),
@@ -218,7 +218,7 @@ class _HookdHomeState extends State<HookdHome> {
             ]),
             if (item['provenance'] != null) Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text('Source snapshot: ${item['provenance']['capturedAt']}', style: const TextStyle(fontSize: 11, color: Colors.white54)),
+              child: Text("Source snapshot: ${item['provenance']['capturedAt']}", style: const TextStyle(fontSize: 11, color: Colors.white54)),
             ),
           ]),
         ),
