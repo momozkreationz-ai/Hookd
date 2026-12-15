@@ -33,6 +33,12 @@ export class PlatformsController {
     return this.oauth.authorizationUrl(user.sub, workspaceId, parsePlatform(platform));
   }
 
+  @Post('workspaces/:workspaceId/accounts/:accountId/sync')
+  @UseGuards(AccessTokenGuard)
+  sync(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string) {
+    return this.oauth.syncMedia(user.sub, workspaceId, accountId);
+  }
+
   @Post('workspaces/:workspaceId/accounts/:accountId/disconnect')
   @UseGuards(AccessTokenGuard)
   disconnect(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string) {
