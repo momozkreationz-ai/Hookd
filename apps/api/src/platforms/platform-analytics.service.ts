@@ -28,8 +28,8 @@ export class PlatformAnalyticsService {
           snapshots: { orderBy: { capturedAt: 'desc' }, take: 1 },
         },
         orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
-        take: limit,
-        skip: offset,
+        take: limit + offset,
+        skip: 0,
       }) : Promise.resolve([]),
       includeYoutube ? this.prisma.youTubeVideo.findMany({
         where: { channel: { workspaceId } },
@@ -38,8 +38,8 @@ export class PlatformAnalyticsService {
           snapshots: { orderBy: { capturedAt: 'desc' }, take: 1 },
         },
         orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
-        take: limit,
-        skip: offset,
+        take: limit + offset,
+        skip: 0,
       }) : Promise.resolve([]),
       includeOther ? this.prisma.platformMediaItem.count({
         where: { account: { workspaceId, revokedAt: null, ...(options.platform ? { platform: options.platform } : {}) } },
@@ -83,14 +83,14 @@ export class PlatformAnalyticsService {
         id: row.id, platform: 'YOUTUBE' as const,
         account: { externalAccountId: row.channel.platformId, displayName: row.channel.title },
         externalMediaId: row.platformId, title: row.title, caption: row.description,
-        mediaType: 'VIDEO', permalink: null, thumbnailUrl: row.thumbnailUrl, publishedAt: row.publishedAt,
+        mediaType: 'VIDEO', permalink: `https://www.youtube.com/watch?v=${row.platformId}`, thumbnailUrl: row.thumbnailUrl, publishedAt: row.publishedAt,
         metrics,
         provenance: snapshot ? { source: 'YOUTUBE', sourceVersion: 'youtube-data-api-v3', capturedAt: snapshot.capturedAt } : null,
       };
     });
 
     const items = [...normalizedOther, ...normalizedYoutube].sort((a, b) =>
-      (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0));
+      (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0)).slice(offset, offset + limit);
     return {
       items,
       page: { limit, offset, returned: items.length, total: platformCount + youtubeCount, hasMore: offset + items.length < platformCount + youtubeCount },
