@@ -19,13 +19,13 @@ export const PLATFORM_CAPABILITY_CATALOG: Record<CreatorPlatform, Omit<PlatformD
     unavailableCapabilities: ['AUDIENCE_INSIGHTS', 'PUBLISH_MEDIA'],
   },
   TIKTOK: {
-    platform: 'TIKTOK', displayName: 'TikTok', implemented: false,
-    capabilities: [],
-    unavailableCapabilities: ['PROFILE_READ', 'PUBLIC_MEDIA_READ', 'OWNED_MEDIA_INSIGHTS', 'AUDIENCE_INSIGHTS', 'PUBLISH_MEDIA'],
+    platform: 'TIKTOK', displayName: 'TikTok', implemented: true,
+    capabilities: ['PROFILE_READ', 'PUBLIC_MEDIA_READ'],
+    unavailableCapabilities: ['OWNED_MEDIA_INSIGHTS', 'AUDIENCE_INSIGHTS', 'PUBLISH_MEDIA'],
   },
   INSTAGRAM: {
-    platform: 'INSTAGRAM', displayName: 'Instagram', implemented: false,
-    capabilities: [],
-    unavailableCapabilities: ['PROFILE_READ', 'PUBLIC_MEDIA_READ', 'OWNED_MEDIA_INSIGHTS', 'AUDIENCE_INSIGHTS', 'PUBLISH_MEDIA'],
+    platform: 'INSTAGRAM', displayName: 'Instagram', implemented: true,
+    capabilities: ['PROFILE_READ', 'PUBLIC_MEDIA_READ'],
+    unavailableCapabilities: ['OWNED_MEDIA_INSIGHTS', 'AUDIENCE_INSIGHTS', 'PUBLISH_MEDIA'],
   },
 };
