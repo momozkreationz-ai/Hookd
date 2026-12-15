@@ -3,9 +3,9 @@ WORKDIR /workspace
 RUN corepack enable
 
 FROM base AS deps
-COPY package.json pnpm-workspace.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/web/package.json apps/web/package.json
-RUN pnpm install --filter @hookd/web... --no-frozen-lockfile
+RUN pnpm install --filter @hookd/web... --frozen-lockfile
 
 FROM base AS builder
 COPY --from=deps /workspace/node_modules /workspace/node_modules
