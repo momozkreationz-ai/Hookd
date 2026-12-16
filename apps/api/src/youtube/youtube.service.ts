@@ -180,6 +180,93 @@ export class YouTubeService {
       throw error;
     }
   }
+  async audienceInsights(userId: string, workspaceId: string, windowDays = 30) {
+    await this.membership(userId, workspaceId);
+    if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
+    const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId } });
+    if (!credential || credential.revokedAt) {
+      return { platform: 'YOUTUBE', status: 'NOT_CONNECTED', message: 'Connect a YouTube channel to view owner-authorized audience analytics.', ageAndGender: null, viewsByCountry: null };
+    }
+    const grantedScopes = credential.scopes ?? [];
+    if (!grantedScopes.includes('https://www.googleapis.com/auth/youtube.readonly')) {
+      return { platform: 'YOUTUBE', status: 'PERMISSION_REQUIRED', message: 'This connection does not have the YouTube read-only permission required by the current YouTube Analytics API. Reconnect only if you choose to grant that permission.', ageAndGender: null, viewsByCountry: null };
+    }
+
+    const { client } = await this.authorizedClient(workspaceId);
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: client });
+    const end = new Date();
+    end.setUTCDate(end.getUTCDate() - 1);
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (windowDays - 1));
+    const date = (value: Date) => value.toISOString().slice(0, 10);
+    const startDate = date(start);
+    const endDate = date(end);
+
+    const query = async (dimensions: string, metrics: string) => {
+      const response = await analytics.reports.query({
+        ids: 'channel==MINE', startDate, endDate, dimensions, metrics, maxResults: 200,
+      });
+      const headers = (response.data.columnHeaders ?? []).map(header => header.name ?? '');
+      return (response.data.rows ?? []).map(row =>
+        Object.fromEntries(headers.map((name, index) => [name, row[index]])),
+      );
+    };
+    const safeQuery = async (dimensions: string, metrics: string) => {
+      try {
+        const rows = await query(dimensions, metrics);
+        return { status: rows.length ? 'AVAILABLE' : 'NO_DATA', rows };
+      } catch (error) {
+        const statusCode = (error as { code?: number; response?: { status?: number } })?.code
+          ?? (error as { response?: { status?: number } })?.response?.status;
+        return {
+          status: statusCode === 401 || statusCode === 403 ? 'PERMISSION_REQUIRED' : 'UNAVAILABLE',
+          rows: [] as Record<string, unknown>[],
+        };
+      }
+    };
+
+    const [demographics, geography] = await Promise.all([
+      safeQuery('ageGroup,gender', 'viewerPercentage'),
+      safeQuery('country', 'views'),
+    ]);
+    const ageAndGender = demographics.status === 'AVAILABLE'
+      ? demographics.rows.map(row => ({
+          ageGroup: String(row.ageGroup ?? 'unknown'),
+          gender: String(row.gender ?? 'unknown'),
+          viewerPercentage: Number(row.viewerPercentage),
+        })).filter(row => Number.isFinite(row.viewerPercentage))
+      : null;
+    const viewsByCountry = geography.status === 'AVAILABLE'
+      ? geography.rows.map(row => ({
+          countryCode: String(row.country ?? 'ZZ'),
+          views: Number(row.views),
+        })).filter(row => Number.isFinite(row.views))
+      : null;
+    const status = ageAndGender || viewsByCountry
+      ? 'AVAILABLE'
+      : [demographics.status, geography.status].includes('PERMISSION_REQUIRED')
+        ? 'PERMISSION_REQUIRED'
+        : [demographics.status, geography.status].every(value => value === 'NO_DATA')
+          ? 'NO_DATA' : 'UNAVAILABLE';
+
+    return {
+      platform: 'YOUTUBE',
+      status,
+      message: status === 'AVAILABLE'
+        ? 'Audience insights are returned directly from YouTube Analytics. YouTube may suppress demographic or geographic rows when its privacy thresholds are not met.'
+        : status === 'PERMISSION_REQUIRED'
+          ? 'YouTube did not authorize one or more audience reports for this connection. No audience values are estimated.'
+          : status === 'NO_DATA'
+            ? 'YouTube returned no audience rows for this reporting window. This is not a zero-audience result.'
+            : 'YouTube audience analytics are temporarily unavailable. Existing channel data is unchanged.',
+      reportingPeriod: { startDate, endDate, days: windowDays },
+      provenance: { source: 'YouTube Analytics API v2', retrievedAt: new Date().toISOString() },
+      ageAndGender: ageAndGender?.length ? ageAndGender : null,
+      viewsByCountry: viewsByCountry?.length ? viewsByCountry : null,
+      limitations: 'Only aggregated provider-reported values are shown. YouTube may omit low-volume demographic and geographic data; omitted rows are not treated as zero.',
+    };
+  }
+
   async listVideos(userId: string, workspaceId: string, limit = 50) {
     await this.membership(userId, workspaceId);
     const channel = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });
