@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Query, Param, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Query, Param, UseGuards } from '@nestjs/common';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { CurrentUser, AuthenticatedUser } from '../auth/current-user.decorator';
 import { YouTubeService } from './youtube.service';
@@ -28,6 +28,16 @@ export class YouTubeController {
   @UseGuards(AccessTokenGuard)
   sync(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
     return this.youtube.syncChannel(user.sub, workspaceId);
+  }
+
+  @Get('workspaces/:workspaceId/audience')
+  @UseGuards(AccessTokenGuard)
+  audience(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Query('windowDays') windowDays?: string) {
+    const days = windowDays === undefined ? 30 : Number(windowDays);
+    if (!Number.isInteger(days) || ![7, 30, 90].includes(days)) {
+      throw new BadRequestException('windowDays must be 7, 30, or 90');
+    }
+    return this.youtube.audienceInsights(user.sub, workspaceId, days);
   }
 
   @Get('workspaces/:workspaceId/videos')
