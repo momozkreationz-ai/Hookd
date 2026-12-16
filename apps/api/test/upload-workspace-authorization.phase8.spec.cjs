@@ -42,10 +42,15 @@ test('workspace upload access is rechecked after a member is removed', async () 
   assert.equal(f.queriedAnalysisWhere.length, 0, 'analysis records must not be queried after membership is denied');
 });
 
-test('a role downgrade takes effect on the next upload request', async () => {
+test('workspace viewers can read shared upload history but cannot mutate uploads', async () => {
   const f = fixture({ role: 'VIEWER' });
-  await assert.rejects(() => f.service.list('viewer-user', 'workspace-a'), expectStatus(403));
-  assert.equal(f.queriedAnalysisWhere.length, 0, 'viewer must not reach upload records');
+  const result = await f.service.list('viewer-user', 'workspace-a');
+  assert.deepEqual(result, { items: [] });
+  assert.equal(f.getMembershipLookups(), 1);
+  assert.deepEqual(f.queriedAnalysisWhere[0], { workspaceId: 'workspace-a' });
+  await assert.rejects(() => f.service.createDraft('viewer-user', 'workspace-a', {}), expectStatus(403));
+  await assert.rejects(() => f.service.createMultipartUpload('viewer-user', 'workspace-a', 'analysis-a'), expectStatus(403));
+  await assert.rejects(() => f.service.submitFindingFeedback('viewer-user', 'workspace-a', 'analysis-a', 'finding-a', {}), expectStatus(403));
 });
 
 test('authorised workspace editors can access shared analyses created by another member', async () => {

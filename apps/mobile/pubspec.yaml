@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   dio: ^5.7.0
+  file_picker: ^8.1.7
   cookie_jar: ^4.0.8
   dio_cookie_manager: ^3.2.0
   flutter_secure_storage: ^9.2.2

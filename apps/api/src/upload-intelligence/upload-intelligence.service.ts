@@ -29,6 +29,15 @@ export class UploadIntelligenceService {
     return member;
   }
 
+  private async readMembership(userId: string, workspaceId: string) {
+    const member = await this.prisma.workspaceMembership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { role: true, workspace: { select: { status: true } } },
+    });
+    if (!member || member.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
+    return member;
+  }
+
   async createDraft(userId: string, workspaceId: string, dto: CreateUploadAnalysisDto) {
     await this.membership(userId, workspaceId);
     await this.billing.assertFeature(userId, workspaceId, 'uploadIntelligence');
@@ -216,7 +225,7 @@ export class UploadIntelligenceService {
   }
 
   async list(userId: string, workspaceId: string) {
-    await this.membership(userId, workspaceId);
+    await this.readMembership(userId, workspaceId);
     const rows = await this.prisma.uploadAnalysis.findMany({
       where: { workspaceId }, orderBy: { createdAt: 'desc' }, take: 50,
       select: { id: true, status: true, title: true, fileName: true, mimeType: true, createdAt: true, completedAt: true, aiAnalysisStatus: true, aiModel: true, aiEstimatedCostUsd: true },
@@ -225,7 +234,7 @@ export class UploadIntelligenceService {
   }
 
   async get(userId: string, workspaceId: string, analysisId: string) {
-    await this.membership(userId, workspaceId);
+    await this.readMembership(userId, workspaceId);
     const row = await this.prisma.uploadAnalysis.findFirst({
       where: { id: analysisId, workspaceId },
       include: { findings: { orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }] } },

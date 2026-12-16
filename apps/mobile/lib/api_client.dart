@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
@@ -147,6 +148,113 @@ class HookdApi {
   Future<void> syncAccount(String workspaceId, String accountId) async {
     await _request('POST', '/platforms/workspaces/$workspaceId/accounts/$accountId/sync', authenticated: true);
   }
+
+  String _uploadPath(String workspaceId, String analysisId, [String suffix = '']) =>
+      '/upload-intelligence/workspaces/$workspaceId/analyses/$analysisId$suffix';
+
+  Future<Map<String, dynamic>> createUploadDraft(
+    String workspaceId, {
+    required String title,
+    required String fileName,
+    required String mimeType,
+    required int fileSizeBytes,
+    String description = '',
+    bool consentToAiAnalysis = false,
+  }) async => (await _request('POST', '/upload-intelligence/workspaces/$workspaceId/analyses', authenticated: true, data: {
+    'title': title,
+    'description': description,
+    'tags': <String>[],
+    'fileName': fileName,
+    'mimeType': mimeType,
+    'fileSizeBytes': fileSizeBytes,
+    'consentToAnalysis': true,
+    'consentToAiAnalysis': consentToAiAnalysis,
+  })) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> uploadVideo(
+    String workspaceId,
+    String analysisId,
+    String filePath,
+    String mimeType,
+    int fileSizeBytes, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final file = File(filePath);
+    if (fileSizeBytes <= 32 * 1024 * 1024) {
+      final authorization = (await _request('POST', _uploadPath(workspaceId, analysisId, '/upload-url'), authenticated: true)) as Map<String, dynamic>;
+      final url = authorization['uploadUrl'] as String;
+      final response = await _dio.put<dynamic>(
+        url,
+        data: file.openRead(),
+        options: Options(
+          headers: {'Content-Type': mimeType, 'Content-Length': fileSizeBytes},
+          contentType: mimeType,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status >= 200 && status < 300,
+        ),
+        onSendProgress: onProgress,
+      );
+      if (response.statusCode == null || response.statusCode! < 200 || response.statusCode! >= 300) {
+        throw Exception('Private video upload failed. Please retry.');
+      }
+    } else {
+      final session = (await _request('POST', _uploadPath(workspaceId, analysisId, '/multipart'), authenticated: true)) as Map<String, dynamic>;
+      final partSize = (session['partSizeBytes'] as num).toInt();
+      final totalParts = (session['totalParts'] as num).toInt();
+      for (var startPart = 1; startPart <= totalParts; startPart += 100) {
+        final numbers = List<int>.generate(
+          (totalParts - startPart + 1).clamp(0, 100).toInt(),
+          (index) => startPart + index,
+        );
+        final partData = (await _request(
+          'POST',
+          _uploadPath(workspaceId, analysisId, '/multipart/parts'),
+          authenticated: true,
+          data: {'partNumbers': numbers},
+        )) as Map<String, dynamic>;
+        final uploaded = (partData['uploadedParts'] as List<dynamic>? ?? [])
+            .map((part) => (part['partNumber'] as num).toInt()).toSet();
+        final urls = (partData['parts'] as List<dynamic>? ?? []);
+        for (final raw in urls) {
+          final part = Map<String, dynamic>.from(raw as Map);
+          final number = (part['partNumber'] as num).toInt();
+          if (uploaded.contains(number)) continue;
+          final start = (number - 1) * partSize;
+          final endExclusive = (start + partSize).clamp(0, fileSizeBytes).toInt();
+          final length = endExclusive - start;
+          final result = await _dio.put<dynamic>(
+            part['uploadUrl'] as String,
+            data: file.openRead(start, endExclusive),
+            options: Options(
+              headers: {'Content-Length': length},
+              followRedirects: false,
+              validateStatus: (status) => status != null && status >= 200 && status < 300,
+            ),
+          );
+          if (result.statusCode == null || result.statusCode! < 200 || result.statusCode! >= 300) {
+            throw Exception('Video part $number failed to upload. Retry the analysis to resume.');
+          }
+          onProgress?.call(endExclusive, fileSizeBytes);
+        }
+      }
+    }
+    return (await _request('POST', _uploadPath(workspaceId, analysisId, '/complete-upload'), authenticated: true)) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getUploadAnalysis(String workspaceId, String analysisId) async =>
+      (await _request('GET', _uploadPath(workspaceId, analysisId), authenticated: true)) as Map<String, dynamic>;
+
+  Future<void> submitUploadFindingFeedback(
+    String workspaceId, String analysisId, String findingId, String action,
+  ) async {
+    await _request('POST', _uploadPath(workspaceId, analysisId, '/findings/$findingId/feedback'),
+      authenticated: true, data: {'action': action});
+  }
+
+  Future<void> cancelUploadAnalysis(String workspaceId, String analysisId) async {
+    await _request('POST', _uploadPath(workspaceId, analysisId, '/cancel'), authenticated: true);
+  }
+
   Future<void> logout() async {
     try { await _request('POST', '/auth/logout'); } finally { await _clearToken(); }
   }
