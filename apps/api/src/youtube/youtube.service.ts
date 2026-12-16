@@ -189,8 +189,20 @@ export class YouTubeService {
       return { platform: 'YOUTUBE', status: 'NOT_CONNECTED', message: 'Connect a YouTube channel to view owner-authorized audience analytics.', ageAndGender: null, viewsByCountry: null };
     }
     const grantedScopes = credential.scopes ?? [];
-    if (!grantedScopes.includes('https://www.googleapis.com/auth/yt-analytics.readonly')) {
-      return { platform: 'YOUTUBE', status: 'PERMISSION_REQUIRED', message: 'This connection does not have the YouTube Analytics read-only permission required for audience reports. Reconnect only if you choose to grant that permission.', ageAndGender: null, viewsByCountry: null };
+    const requiredAudienceScopes = [
+      'https://www.googleapis.com/auth/yt-analytics.readonly',
+      'https://www.googleapis.com/auth/youtube.readonly',
+    ];
+    const missingAudienceScopes = requiredAudienceScopes.filter(scope => !grantedScopes.includes(scope));
+    if (missingAudienceScopes.length) {
+      return {
+        platform: 'YOUTUBE',
+        status: 'PERMISSION_REQUIRED',
+        message: 'This connection is missing one or more read-only permissions required by YouTube Analytics reports. Reconnect only if you choose to grant the missing permissions.',
+        ageAndGender: null,
+        viewsByCountry: null,
+        missingScopes: missingAudienceScopes,
+      };
     }
 
     const { client } = await this.authorizedClient(workspaceId);
