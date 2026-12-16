@@ -25,11 +25,14 @@ test('audience analytics requires the currently documented YouTube read-only sco
   assert.match(result.message, /reconnect/i);
 });
 
-test('audience analytics preserves workspace isolation', async () => {
+test('audience analytics preserves workspace isolation and permits read-only workspace members', async () => {
   await assert.rejects(
     () => service({ membership: null }).audienceInsights('user-1', 'workspace-2', 30),
     error => error.getStatus() === 404,
   );
+  const viewer = service({ membership: { role: 'VIEWER', workspace: { status: 'ACTIVE' } } });
+  const result = await viewer.audienceInsights('viewer-1', 'workspace-1', 30);
+  assert.equal(result.status, 'NOT_CONNECTED');
 });
 
 test('audience analytics accepts only supported reporting windows', async () => {

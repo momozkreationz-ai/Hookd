@@ -181,7 +181,8 @@ export class YouTubeService {
     }
   }
   async audienceInsights(userId: string, workspaceId: string, windowDays = 30) {
-    await this.membership(userId, workspaceId);
+    const membership = await this.prisma.workspaceMembership.findUnique({ where: { workspaceId_userId: { workspaceId, userId } }, include: { workspace: true } });
+    if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
     const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId } });
     if (!credential || credential.revokedAt) {
