@@ -297,14 +297,14 @@ class _HookdHomeState extends State<HookdHome> {
             onChanged: (value) { if (value != null) run(() async { growthWindowDays = value; await loadGrowth(); }); }),
           const SizedBox(height: 14),
           Text('Publishing cadence', style: Theme.of(context).textTheme.titleMedium),
-          const Text('Published posts counted from source publication dates. Platform counts are kept separate.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+          const Text('Observed posts from synced source records only; this may not include the account's complete publishing history. Platform counts are kept separate.', style: TextStyle(color: Colors.white60, fontSize: 12)),
           if (cadence.isEmpty) const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('Publishing dates are not available for this reporting window yet.', style: TextStyle(color: Colors.white60)),
           ) else ...cadence.map((row) => ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(row['platform']?.toString() ?? 'Platform'),
-            subtitle: Text('${row['publishedPosts'] ?? 0} published posts · ${row['averagePerWeek'] ?? 0} per week on average'),
+            subtitle: Text('${row['publishedPosts'] ?? 0} observed posts · ${row['averagePerWeek'] ?? 0} per week on average'),
             trailing: const Icon(Icons.calendar_month_outlined, color: Color(0xFF93C5FD)),
           )),
           const Divider(),
