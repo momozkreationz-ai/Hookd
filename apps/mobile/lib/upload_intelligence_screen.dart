@@ -320,9 +320,11 @@ class _UploadAnalysisDetailScreenState extends State<UploadAnalysisDetailScreen>
             ...findings.map((raw) {
               final finding = Map<String, dynamic>.from(raw as Map);
               final id = finding['id']?.toString() ?? '';
-              final evidence = finding['evidenceQuote'] ?? finding['evidence'] ?? finding['transcriptQuote'];
+              final rawEvidence = finding['evidence'];
+              final evidenceMap = rawEvidence is Map ? Map<String, dynamic>.from(rawEvidence) : <String, dynamic>{};
+              final evidence = finding['evidenceQuote'] ?? evidenceMap['quote'] ?? evidenceMap['text'] ?? finding['transcriptQuote'];
               final recommendation = finding['recommendation'] ?? finding['recommendedAction'] ?? finding['description'];
-              final seconds = finding['timestampSeconds'] ?? finding['startSeconds'];
+              final seconds = finding['timestampSeconds'] ?? finding['startSeconds'] ?? evidenceMap['timestampSeconds'] ?? evidenceMap['startSeconds'];
               return Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
