@@ -297,7 +297,7 @@ class _HookdHomeState extends State<HookdHome> {
             onChanged: (value) { if (value != null) run(() async { growthWindowDays = value; await loadGrowth(); }); }),
           const SizedBox(height: 14),
           Text('Publishing cadence', style: Theme.of(context).textTheme.titleMedium),
-          const Text('Observed posts from synced source records only; this may not include the account's complete publishing history. Platform counts are kept separate.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+          const Text("Observed posts from synced source records only; this may not include the account's complete publishing history. Platform counts are kept separate.", style: TextStyle(color: Colors.white60, fontSize: 12)),
           if (cadence.isEmpty) const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('Publishing dates are not available for this reporting window yet.', style: TextStyle(color: Colors.white60)),
