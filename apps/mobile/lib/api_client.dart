@@ -203,7 +203,7 @@ class HookdApi {
       final totalParts = (session['totalParts'] as num).toInt();
       for (var startPart = 1; startPart <= totalParts; startPart += 100) {
         final numbers = List<int>.generate(
-          (totalParts - startPart + 1).clamp(0, 100),
+          (totalParts - startPart + 1).clamp(0, 100).toInt(),
           (index) => startPart + index,
         );
         final partData = (await _request(
@@ -220,7 +220,7 @@ class HookdApi {
           final number = (part['partNumber'] as num).toInt();
           if (uploaded.contains(number)) continue;
           final start = (number - 1) * partSize;
-          final endExclusive = (start + partSize).clamp(0, fileSizeBytes);
+          final endExclusive = (start + partSize).clamp(0, fileSizeBytes).toInt();
           final length = endExclusive - start;
           final result = await _dio.put<dynamic>(
             part['uploadUrl'] as String,
