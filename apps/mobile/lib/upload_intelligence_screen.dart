@@ -59,13 +59,13 @@ class _UploadIntelligenceScreenState extends State<UploadIntelligenceScreen> {
       allowMultiple: false,
       withData: false,
     );
-    if (result == null || result.files.isEmpty) return;
+    if (!mounted || result == null || result.files.isEmpty) return;
     final file = result.files.single;
     if (file.path == null) {
       setState(() => _error = 'This device did not provide a readable video file path.');
       return;
     }
-    if (file.size <= 0 || file.size > 2 * 1024 * 1024 * 1024) {
+    if (file.size <= 0 || file.size > (2 * 1024 * 1024 * 1024 - 1)) {
       setState(() => _error = 'Choose a video between 1 byte and 2 GB.');
       return;
     }
@@ -202,7 +202,7 @@ class _UploadIntelligenceScreenState extends State<UploadIntelligenceScreen> {
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       onPressed: _loading || !_consent ? null : _upload,
-                      icon: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.lock_upload_outlined),
+                      icon: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.cloud_upload_outlined),
                       label: Text(_loading ? 'Uploading…' : _pendingAnalysisId == null ? 'Upload and analyze' : 'Resume upload'),
                     ),
                   ],
@@ -330,8 +330,8 @@ class _UploadAnalysisDetailScreenState extends State<UploadAnalysisDetailScreen>
                     Text(finding['title']?.toString() ?? finding['category']?.toString() ?? 'Finding', style: Theme.of(context).textTheme.titleMedium),
                     if (finding['priority'] != null) Text('Priority: ${finding['priority']}', style: const TextStyle(color: Color(0xFF93C5FD), fontSize: 12)),
                     if (seconds != null) Text('At ${seconds}s', style: const TextStyle(color: Colors.white60, fontSize: 12)),
-                    if (evidence != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Evidence: $evidence')),
-                    if (recommendation != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Recommendation: $recommendation')),
+                    if (evidence != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Evidence: ${evidence.toString()}')),
+                    if (recommendation != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Recommendation: ${recommendation.toString()}')),
                     if (id.isNotEmpty && widget.canManage) Wrap(spacing: 8, children: [
                       TextButton(onPressed: _loading ? null : () => _feedback(id, 'ACCEPTED'), child: const Text('Useful')),
                       TextButton(onPressed: _loading ? null : () => _feedback(id, 'REJECTED'), child: const Text('Not useful')),
