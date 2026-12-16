@@ -268,6 +268,92 @@ export class YouTubeService {
     };
   }
 
+  async earningsInsights(userId: string, workspaceId: string, windowDays = 30) {
+    const membership = await this.prisma.workspaceMembership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      include: { workspace: true },
+    });
+    if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
+    if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
+
+    const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId } });
+    if (!credential || credential.revokedAt) {
+      return {
+        platform: 'YOUTUBE', status: 'NOT_CONNECTED',
+        message: 'Connect a YouTube channel to check provider-reported estimated earnings.',
+        totalEstimatedRevenue: null, currency: null, daily: null,
+      };
+    }
+
+    const grantedScopes = credential.scopes ?? [];
+    if (!grantedScopes.includes('https://www.googleapis.com/auth/yt-analytics-monetary.readonly')) {
+      return {
+        platform: 'YOUTUBE', status: 'PERMISSION_REQUIRED',
+        message: 'YouTube estimated earnings require an optional monetary analytics permission. Hookd has not requested it and will not request it unless you explicitly approve.',
+        totalEstimatedRevenue: null, currency: null, daily: null,
+      };
+    }
+    if (!grantedScopes.includes('https://www.googleapis.com/auth/youtube.readonly')) {
+      return {
+        platform: 'YOUTUBE', status: 'PERMISSION_REQUIRED',
+        message: 'The connected account is missing a read-only YouTube permission required for Analytics reports. No permission request has been made.',
+        totalEstimatedRevenue: null, currency: null, daily: null,
+      };
+    }
+
+    const { client } = await this.authorizedClient(workspaceId);
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: client });
+    const end = new Date();
+    end.setUTCDate(end.getUTCDate() - 1);
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (windowDays - 1));
+    const date = (value: Date) => value.toISOString().slice(0, 10);
+    const startDate = date(start);
+    const endDate = date(end);
+    try {
+      const response = await analytics.reports.query({
+        ids: 'channel==MINE', startDate, endDate, dimensions: 'day',
+        metrics: 'estimatedRevenue', currency: 'USD', maxResults: 200,
+      });
+      const headers = (response.data.columnHeaders ?? []).map(header => header.name ?? '');
+      const rows = (response.data.rows ?? []).map(row =>
+        Object.fromEntries(headers.map((name, index) => [name, row[index]])),
+      );
+      const daily = rows.map(row => ({
+        date: String(row.day ?? ''),
+        estimatedRevenue: Number(row.estimatedRevenue),
+      })).filter(row => row.date && Number.isFinite(row.estimatedRevenue));
+      const status = daily.length ? 'AVAILABLE' : 'NO_DATA';
+      return {
+        platform: 'YOUTUBE',
+        status,
+        message: status === 'AVAILABLE'
+          ? 'Estimated revenue is reported by YouTube Analytics. It is not a confirmed payout and may be adjusted by YouTube.'
+          : 'YouTube returned no estimated revenue rows for this reporting window. This does not mean earnings were zero.',
+        reportingPeriod: { startDate, endDate, days: windowDays },
+        provenance: { source: 'YouTube Analytics API v2', metric: 'estimatedRevenue', retrievedAt: new Date().toISOString() },
+        totalEstimatedRevenue: status === 'AVAILABLE' ? daily.reduce((sum, row) => sum + row.estimatedRevenue, 0) : null,
+        currency: status === 'AVAILABLE' ? 'USD' : null,
+        daily: status === 'AVAILABLE' ? daily : null,
+        confirmedPayout: null,
+        perVideo: null,
+        limitations: 'This is provider-reported estimated revenue only. Finalized payouts and per-video earnings are not provided by this endpoint. YouTube may adjust estimates after the reporting period.',
+      };
+    } catch (error) {
+      const statusCode = (error as { code?: number; response?: { status?: number } })?.code
+        ?? (error as { response?: { status?: number } })?.response?.status;
+      return {
+        platform: 'YOUTUBE',
+        status: statusCode === 401 || statusCode === 403 ? 'UNAVAILABLE' : 'UNAVAILABLE',
+        message: 'YouTube did not provide an earnings report for this connection. This can reflect channel eligibility or provider authorization; Hookd will not assume the reason or estimate revenue from views.',
+        reportingPeriod: { startDate, endDate, days: windowDays },
+        provenance: { source: 'YouTube Analytics API v2', retrievedAt: new Date().toISOString() },
+        totalEstimatedRevenue: null, currency: null, daily: null,
+        confirmedPayout: null, perVideo: null,
+      };
+    }
+  }
+
   async listVideos(userId: string, workspaceId: string, limit = 50) {
     await this.membership(userId, workspaceId);
     const channel = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });
