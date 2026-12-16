@@ -56,7 +56,7 @@ jobs:
           bash scripts/deploy/check-production.sh
           cp .env.production /tmp/hookd-env-production
           trap 'cp /tmp/hookd-env-production .env.production' EXIT
-          printf '\\nOBJECT_STORAGE_ENDPOINT=https://storage.googleapis.com\\n' >> .env.production
+          printf '\nOBJECT_STORAGE_ENDPOINT=https://storage.googleapis.com\n' >> .env.production
           if bash scripts/deploy/check-production.sh; then
             echo "Preflight accepted incomplete object storage credentials."
             exit 1
