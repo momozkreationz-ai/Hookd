@@ -36,15 +36,9 @@ Turn Hookd's existing creator and cross-platform data into trustworthy growth an
 - Do not infer TikTok or Instagram earnings from views or engagement. If the current authorized connection cannot provide official earnings, show `NOT_SUPPORTED` or `PERMISSION_REQUIRED` with an explanation.
 - Never combine earnings across currencies without an explicit, sourced exchange-rate conversion. No predictive earnings model is included in this phase.
 
-### Estimated earnings intelligence
-- Add an earnings section to Growth with provider-reported estimated revenue, daily trend where the official API supports it, currency, reporting period, source, and retrieval time.
-- YouTube earnings use the official YouTube Analytics API `estimatedRevenue` metric only when the connected account already has the optional `yt-analytics-monetary.readonly` permission.
-- Do not add that monetary permission to the OAuth request or trigger a consent/reconnect flow without the user's explicit approval. If it is absent, return `PERMISSION_REQUIRED` and explain that no request has been made.
-- Label YouTube revenue as an estimate; do not represent it as a confirmed payout. The API does not provide final payout confirmation through this report.
-- Do not infer TikTok or Instagram earnings from views or engagement. If the current authorized connection cannot provide official earnings, show `NOT_SUPPORTED` or `PERMISSION_REQUIRED` with an explanation.
-- Never combine earnings across currencies without an explicit, sourced exchange-rate conversion. No predictive earnings model is included in this phase.
-
 ### 2. Growth analytics
+- Report publishing cadence separately for YouTube, TikTok, and Instagram by counting only source media records with publication timestamps inside the selected 7/30/90-day window.
+- Show per-platform post counts and average posts per week; do not infer activity from sync dates or combine incompatible platform metrics.
 - Add consistent time-window summaries for views, followers/subscribers, publishing cadence, and available engagement metrics.
 - Add growth trends and period-over-period comparisons only when comparable snapshots exist.
 - Surface content velocity and outlier signals with transparent methodology and confidence.
