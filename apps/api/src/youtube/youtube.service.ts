@@ -340,11 +340,9 @@ export class YouTubeService {
         limitations: 'This is provider-reported estimated revenue only. Finalized payouts and per-video earnings are not provided by this endpoint. YouTube may adjust estimates after the reporting period.',
       };
     } catch (error) {
-      const statusCode = (error as { code?: number; response?: { status?: number } })?.code
-        ?? (error as { response?: { status?: number } })?.response?.status;
       return {
         platform: 'YOUTUBE',
-        status: statusCode === 401 || statusCode === 403 ? 'UNAVAILABLE' : 'UNAVAILABLE',
+        status: 'UNAVAILABLE',
         message: 'YouTube did not provide an earnings report for this connection. This can reflect channel eligibility or provider authorization; Hookd will not assume the reason or estimate revenue from views.',
         reportingPeriod: { startDate, endDate, days: windowDays },
         provenance: { source: 'YouTube Analytics API v2', retrievedAt: new Date().toISOString() },
