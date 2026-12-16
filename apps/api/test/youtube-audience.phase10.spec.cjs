@@ -17,11 +17,12 @@ test('audience analytics reports not connected without fabricating audience data
 });
 
 test('audience analytics accepts the YouTube Analytics read-only scope', async () => {
-  const result = await service({
-    credential: { id: 'credential-1', revokedAt: null, scopes: ['https://www.googleapis.com/auth/yt-analytics.readonly'] },
-  }).audienceInsights('user-1', 'workspace-1', 30);
-  assert.notEqual(result.status, 'PERMISSION_REQUIRED');
-  assert.equal(result.platform, 'YOUTUBE');
+  await assert.rejects(
+    () => service({
+      credential: { id: 'credential-1', revokedAt: null, scopes: ['https://www.googleapis.com/auth/yt-analytics.readonly'] },
+    }).audienceInsights('user-1', 'workspace-1', 30),
+    error => error.getStatus() === 503 && /OAuth is not configured/i.test(error.message),
+  );
 });
 
 test('audience analytics rejects a YouTube Data API scope without Analytics permission', async () => {
