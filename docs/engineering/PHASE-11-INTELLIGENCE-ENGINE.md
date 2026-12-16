@@ -31,7 +31,7 @@ The engine should help a creator decide:
 3. **Creator and competitor matching.** Reuse official public YouTube discovery and benchmark paths. A search result is a candidate, not a verified competitor. Preserve provider provenance, sample size, freshness, coverage, and limitations.
 4. **Trend and opportunity intelligence.** Keep within-channel and public multi-channel signals distinct. Missing baselines and unsupported metrics remain unknown, never zero. Scores remain heuristics, not demand probabilities.
 5. **Shared client integration.** The web, extension, and mobile clients call the same API contracts. No separate local scoring engines or provider credentials.
-6. **Security, privacy, and cost controls.** Every request remains authenticated and workspace-member scoped. External embedding calls are opt-in; deterministic classification is the default. Provider research remains on documented official APIs, subject to quota and permission limits.
+6. **Security, privacy, and cost controls.** Every request remains authenticated and workspace-member scoped. External embedding calls require an explicit API request opt-in; deterministic classification is the default. Provider research remains on documented official APIs, subject to quota and permission limits.
 
 ## Current implementation in this branch
 
@@ -58,5 +58,6 @@ The engine should help a creator decide:
 
 - No scraping, private endpoints, individual viewer inference, or platform-policy circumvention.
 - No fabricated metrics, guaranteed growth, predicted earnings, or unsupported demographic insights.
+- The current curated lexical niche taxonomy is English-language; multilingual classification is not yet validated and must not be presented as full language coverage.
 - No new paid infrastructure, provider spend, billing activation, public deployment, or production release without explicit approval.
 - No schema migration unless the reviewed implementation proves it is necessary.

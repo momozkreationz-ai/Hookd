@@ -35,7 +35,9 @@ test('first-time creator discovery works without a connected channel and without
     assert.equal(result.creatorStrategy.evidenceCoverage.connectedChannelAvailable, false);
     assert.equal(result.creatorStrategy.evidenceCoverage.externalMarketDemandMeasured, false);
     assert.equal(result.researchCoverage.indexedVideos, 0);
+    assert.equal(result.creatorStrategy.contentPillars[0].evidence.status, 'profile_hypothesis_only');
     assert.deepEqual(queries.channel.where, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
+    assert.deepEqual(queries.channel.include.videos.where, { privacyStatus: { in: ['public', 'unlisted'] } });
   } finally {
     global.fetch = originalFetch;
     if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
@@ -71,5 +73,21 @@ test('semantic embeddings are called only when explicitly requested', async () =
     global.fetch = originalFetch;
     if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = originalKey;
+  }
+});
+
+test('lexical fallback does not invent a niche when a brief has no taxonomy match', async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  try {
+    const { service } = createService();
+    const result = await service.ideas('user-1', 'workspace-1', {
+      idea: 'I want to create content for people',
+    });
+    assert.equal(result.semanticClassification.primary, null);
+    assert.equal(result.semanticClassification.confidence, 'insufficient_data');
+    assert.equal(result.creatorStrategy.positioningHypothesis.statement.includes('your chosen topic'), true);
+  } finally {
+    if (originalKey !== undefined) process.env.OPENAI_API_KEY = originalKey;
   }
 });
