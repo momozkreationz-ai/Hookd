@@ -44,6 +44,31 @@ jobs:
         run: cp .env.production.example .env.production
       - name: Validate deployment scripts
         run: bash -n scripts/deploy/*.sh
+      - name: Exercise production preflight storage configuration gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i \
+            -e 's|^HOOKD_DOMAIN=.*|HOOKD_DOMAIN=hookd-ci.example.net|' \
+            -e 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=hookd-ci-safe-password-123456789|' \
+            -e 's|^JWT_ACCESS_SECRET=.*|JWT_ACCESS_SECRET=hookd-ci-jwt-secret-for-validation-only-123456789|' \
+            .env.production
+          bash scripts/deploy/check-production.sh
+          cp .env.production /tmp/hookd-env-production
+          trap 'cp /tmp/hookd-env-production .env.production' EXIT
+          printf '\\nOBJECT_STORAGE_ENDPOINT=https://storage.googleapis.com\\n' >> .env.production
+          if bash scripts/deploy/check-production.sh; then
+            echo "Preflight accepted incomplete object storage credentials."
+            exit 1
+          fi
+          cp /tmp/hookd-env-production .env.production
+          cat >> .env.production <<'EOF'
+          OBJECT_STORAGE_ENDPOINT=https://storage.googleapis.com
+          OBJECT_STORAGE_BUCKET=hookd-ci-private-bucket
+          OBJECT_STORAGE_ACCESS_KEY_ID=ci-placeholder-access-id
+          OBJECT_STORAGE_SECRET_ACCESS_KEY=ci-placeholder-secret
+          EOF
+          bash scripts/deploy/check-production.sh
       - name: Exercise production backup script with isolated command stubs
         run: bash scripts/deploy/backup-postgres.phase8.test.sh
       - name: Validate production Compose configuration
