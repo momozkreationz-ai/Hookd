@@ -17,7 +17,7 @@ export class CreatorIdeaBriefDto {
   goals?: string;
 
   @IsOptional() @IsArray() @ArrayMaxSize(5)
-  @IsString({ each: true })
+  @IsString({ each: true }) @MaxLength(40, { each: true })
   preferredFormats?: string[];
 
   // External embedding calls are opt-in because they may incur provider costs.
