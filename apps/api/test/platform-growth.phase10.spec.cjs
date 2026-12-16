@@ -9,7 +9,7 @@ function fixture({ membership = { role: 'OWNER', workspace: { status: 'ACTIVE' }
     workspaceMembership: { findUnique: async () => membership },
     youTubeChannel: { findMany: async args => { queries.channels = args; return channels; } },
     platformAccount: { findMany: async () => accounts },
-    platformMediaItem: { findMany: async () => otherPublishedMedia, count: async () => 0 },
+    platformMediaItem: { findMany: async args => { queries.platformMedia = args; return otherPublishedMedia; }, count: async () => 0 },
     youTubeVideo: { findMany: async args => { queries.youtubeVideos = args; return youtubePublishedMedia; }, count: async () => 0 },
   });
   service.queries = queries;
@@ -93,5 +93,13 @@ test('growth summary excludes YouTube records after the workspace connection is 
   const service = fixture();
   await service.growthSummary('user-1', 'workspace-1', 30);
   assert.deepEqual(service.queries.channels.where, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
+  assert.deepEqual(service.queries.youtubeVideos.where.channel, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
+});
+
+
+test('workspace media listing excludes disconnected provider accounts', async () => {
+  const service = fixture();
+  await service.listWorkspaceMedia('user-1', 'workspace-1', {});
+  assert.deepEqual(service.queries.platformMedia.where.account, { workspaceId: 'workspace-1', revokedAt: null });
   assert.deepEqual(service.queries.youtubeVideos.where.channel, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
 });
