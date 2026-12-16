@@ -22,6 +22,20 @@ export class PlatformsController {
     return this.registry.listForWorkspace(user.sub, workspaceId);
   }
 
+  @Get('workspaces/:workspaceId/growth')
+  @UseGuards(AccessTokenGuard)
+  growth(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('windowDays') windowDays?: string,
+  ) {
+    const days = windowDays === undefined ? 30 : Number(windowDays);
+    if (!Number.isInteger(days) || ![7, 30, 90].includes(days)) {
+      throw new BadRequestException('windowDays must be 7, 30, or 90');
+    }
+    return this.analytics.growthSummary(user.sub, workspaceId, days);
+  }
+
   @Get('workspaces/:workspaceId/media')
   @UseGuards(AccessTokenGuard)
   media(
