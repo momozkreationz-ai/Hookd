@@ -64,6 +64,10 @@ export default function App() {
   const [platforms, setPlatforms] = useState<PlatformInfo[]>([]);
   const [creatorMedia, setCreatorMedia] = useState<CreatorMedia[]>([]);
   const [creatorIdea, setCreatorIdea] = useState('');
+  const [creatorInterests, setCreatorInterests] = useState('');
+  const [creatorSkills, setCreatorSkills] = useState('');
+  const [creatorAudience, setCreatorAudience] = useState('');
+  const [creatorGoals, setCreatorGoals] = useState('');
   const [creatorStrategy, setCreatorStrategy] = useState<any>(null);
   const [mfaChallengeToken, setMfaChallengeToken] = useState('');
   const [mfaSetupToken, setMfaSetupToken] = useState('');
@@ -185,7 +189,7 @@ export default function App() {
   async function signOut() {
     await chrome.storage.session.clear();
     setSession(null); setWorkspaceId(''); setAnalysis(null); setFile(null); setPlatforms([]); setCreatorMedia([]);
-    setCreatorIdea(''); setCreatorStrategy(null);
+    setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null);
     setConsent(false); setAiConsent(false);
     setMessage('Signed out. Your extension session token was cleared.');
   }
@@ -199,8 +203,10 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify({
           idea: creatorIdea.trim(),
-          interests: creatorIdea.trim(),
-          goals: 'Build a sustainable creator channel',
+          interests: creatorInterests.trim() || creatorIdea.trim(),
+          skills: creatorSkills.trim(),
+          intendedAudience: creatorAudience.trim(),
+          goals: creatorGoals.trim() || 'Build a sustainable creator channel',
         }),
       });
       setCreatorStrategy(result.creatorStrategy ?? null);
@@ -349,6 +355,10 @@ export default function App() {
           <strong style={{ fontSize: 12 }}>Creator strategy</strong>
           <p style={{ color: '#a8b6cc', fontSize: 10, lineHeight: 1.45 }}>Explore a niche and build a starter content plan. A connected channel is optional; without one, results are clearly labelled as profile hypotheses.</p>
           <textarea value={creatorIdea} onChange={e => setCreatorIdea(e.target.value)} maxLength={1200} rows={3} placeholder="Describe your interests, skills, content idea or intended audience…" style={inputStyle} />
+          <input value={creatorInterests} onChange={e => setCreatorInterests(e.target.value)} maxLength={800} placeholder="Interests" style={inputStyle} />
+          <input value={creatorSkills} onChange={e => setCreatorSkills(e.target.value)} maxLength={800} placeholder="Skills or experience" style={inputStyle} />
+          <input value={creatorAudience} onChange={e => setCreatorAudience(e.target.value)} maxLength={800} placeholder="Intended audience" style={inputStyle} />
+          <input value={creatorGoals} onChange={e => setCreatorGoals(e.target.value)} maxLength={500} placeholder="Creator goals" style={inputStyle} />
           <button disabled={busy || creatorIdea.trim().length < 8} onClick={() => void runCreatorDiscovery()} style={buttonStyle}>Build creator strategy</button>
           {creatorStrategy && <>
             <p style={{ color: '#8dbdff', fontSize: 11 }}>Stage: {creatorStrategy.stage?.replaceAll('_', ' ') || 'CREATOR'}</p>

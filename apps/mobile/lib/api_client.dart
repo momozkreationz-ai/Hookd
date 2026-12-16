@@ -128,9 +128,20 @@ class HookdApi {
     return [];
   }
 
-  Future<Map<String, dynamic>> discoverIdea(String workspaceId, String idea) async =>
+  Future<Map<String, dynamic>> discoverIdea(
+    String workspaceId,
+    String idea, {
+    String interests = '',
+    String skills = '',
+    String audience = '',
+    String goals = '',
+  }) async =>
       (await _request('POST', '/intelligence/workspaces/$workspaceId/discovery/ideas', authenticated: true, data: {
-        'idea': idea, 'interests': idea, 'skills': '', 'intendedAudience': '', 'goals': 'Build a sustainable creator channel',
+        'idea': idea,
+        'interests': interests.isEmpty ? idea : interests,
+        'skills': skills,
+        'intendedAudience': audience,
+        'goals': goals.isEmpty ? 'Build a sustainable creator channel' : goals,
       })) as Map<String, dynamic>;
 
   Future<void> syncAccount(String workspaceId, String accountId) async {

@@ -37,6 +37,10 @@ class _HookdHomeState extends State<HookdHome> {
   final code = TextEditingController();
   final recoveryCode = TextEditingController();
   final idea = TextEditingController();
+  final interests = TextEditingController();
+  final skills = TextEditingController();
+  final audience = TextEditingController();
+  final goals = TextEditingController();
   bool busy = false;
   String? error;
   String? challengeToken;
@@ -153,7 +157,7 @@ class _HookdHomeState extends State<HookdHome> {
     });
   }
   @override
-  void dispose() { email.dispose(); password.dispose(); code.dispose(); recoveryCode.dispose(); idea.dispose(); super.dispose(); }
+  void dispose() { email.dispose(); password.dispose(); code.dispose(); recoveryCode.dispose(); idea.dispose(); interests.dispose(); skills.dispose(); audience.dispose(); goals.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +265,15 @@ class _HookdHomeState extends State<HookdHome> {
       const SizedBox(height: 8),
       TextField(controller: idea, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Describe a niche or content idea', border: OutlineInputBorder())),
       const SizedBox(height: 8),
-      FilledButton(onPressed: busy || idea.text.trim().isEmpty ? null : () => run(() async { ideaResult = await widget.api.discoverIdea(workspaceId!, idea.text.trim()); }), child: const Text('Explore this idea')),
+      TextField(controller: interests, decoration: const InputDecoration(labelText: 'Your interests', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      TextField(controller: skills, decoration: const InputDecoration(labelText: 'Skills or experience', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      TextField(controller: audience, decoration: const InputDecoration(labelText: 'Intended audience', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      TextField(controller: goals, decoration: const InputDecoration(labelText: 'Creator goals', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      FilledButton(onPressed: busy || idea.text.trim().isEmpty ? null : () => run(() async { ideaResult = await widget.api.discoverIdea(workspaceId!, idea.text.trim(), interests: interests.text.trim(), skills: skills.text.trim(), audience: audience.text.trim(), goals: goals.text.trim()); }), child: const Text('Explore this idea')),
       if (ideaResult != null) creatorStrategyPanel(),
       const SizedBox(height: 18),
       Text('Saved workspace items · ${savedItems.length}', style: Theme.of(context).textTheme.titleLarge),
