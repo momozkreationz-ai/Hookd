@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { BillingService } from '../billing/billing.service';
 import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';
+import { buildCreatorStrategy } from './creator-strategy';
 
 const STOP = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top']);
 
@@ -51,9 +52,11 @@ export class CreatorDiscoveryService {
   }
 
 
-  private async classifyBrief(briefText: string, keywords: string[]) {
+  private async classifyBrief(briefText: string, keywords: string[], useSemanticEmbeddings = false) {
     const apiKey = process.env.OPENAI_API_KEY;
-    if (apiKey) {
+    let fallbackReason: string | null = null;
+    if (useSemanticEmbeddings && !apiKey) fallbackReason = 'Semantic embeddings were requested but are not configured; lexical classification was used.';
+    if (useSemanticEmbeddings && apiKey) {
       try {
         const labels = NICHE_TAXONOMY.map(item => `${item.niche}: ${item.subNiche}. ${item.themes.join(', ')}`);
         const response = await fetch('https://api.openai.com/v1/embeddings', {
@@ -77,7 +80,8 @@ export class CreatorDiscoveryService {
           confidence: (matches[0]?.similarity ?? 0) >= 0.78 ? 'high' : (matches[0]?.similarity ?? 0) >= 0.62 ? 'medium' : 'low',
         };
       } catch {
-        // The deterministic fallback is explicit and never presented as a semantic result.
+        // Do not leak provider response details; report the fallback without exposing secrets.
+        fallbackReason = 'Semantic embeddings were unavailable; lexical classification was used.';
       }
     }
     const text = new Set(keywords);
@@ -88,6 +92,7 @@ export class CreatorDiscoveryService {
       primary: scored[0] ? { niche: scored[0].niche, subNiche: scored[0].subNiche, similarity: null } : null,
       adjacent: scored.slice(1).map(item=>({ niche:item.niche, subNiche:item.subNiche, similarity:null })),
       confidence: scored[0]?.overlap ? 'low' : 'insufficient_data',
+      fallbackReason,
     };
   }
 
@@ -98,7 +103,7 @@ export class CreatorDiscoveryService {
     const briefText = [brief.idea, brief.interests, brief.skills, brief.intendedAudience, brief.goals,
       ...(brief.preferredFormats ?? []), brief.constraints].filter(Boolean).join(' ');
     const keywords = terms(briefText);
-    const classification = await this.classifyBrief(briefText, keywords);
+    const classification = await this.classifyBrief(briefText, keywords, brief.useSemanticEmbeddings === true);
     const channel = await this.prisma.youTubeChannel.findFirst({
       where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' },
       include: { videos: { orderBy: { publishedAt: 'desc' }, take: 500,
@@ -141,6 +146,20 @@ export class CreatorDiscoveryService {
         : 'This term comes from your creator brief. No matching evidence was found in the connected channel sample.',
       evidence: item,
     }));
+    const creatorStrategy = buildCreatorStrategy({
+      niche: classification.primary?.niche ?? null,
+      subNiche: classification.primary?.subNiche ?? null,
+      intendedAudience: brief.intendedAudience ?? null,
+      goals: brief.goals ?? null,
+      preferredFormats: brief.preferredFormats ?? [],
+      hasConnectedChannel: Boolean(channel),
+      indexedVideos: channel?.videos.length ?? 0,
+      pillars: ranked.slice(0, 5).map(item => ({
+        label: item.keyword,
+        evidenceVideoCount: item.evidenceVideoCount,
+        evidenceStatus: item.evidenceStatus,
+      })),
+    });
 
     return {
       brief: { idea: brief.idea, intendedAudience: brief.intendedAudience ?? null,
@@ -148,6 +167,7 @@ export class CreatorDiscoveryService {
       nicheHypotheses,
       semanticClassification: classification,
       classificationResearchId: classificationRecord.id,
+      creatorStrategy,
       suggestedContentPillars: ranked.slice(0, 5).map(item => ({
         pillar: item.keyword,
         starterIdea: `A practical beginner-friendly guide to ${item.keyword}`,
