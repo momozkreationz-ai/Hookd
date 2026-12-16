@@ -179,7 +179,7 @@ export class CreatorMarketIntelligenceService {
       where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } }, orderBy: { collectedAt: 'desc' },
     });
     const stored = latest?.result as { candidates?: PublicChannel[] } | undefined;
-    const own = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });
+    const own = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId, credential: { revokedAt: null } }, orderBy: { lastSyncedAt: 'desc' } });
     const channels = [...new Set([...(own ? [own.platformId] : []), ...(stored?.candidates ?? []).slice(0, 5).map(c=>c.channelId)])];
     if (!channels.length) return { windowDays, cohortSize: 0, topics: [], coverage: 'insufficient_data', limitations: ['Connect a channel or discover public comparable channels first.'] };
     const youtube = this.youtube();
