@@ -291,7 +291,8 @@ class _HookdHomeState extends State<HookdHome> {
 
 
   Widget creatorStrategyPanel() {
-    final strategy = Map<String, dynamic>.from((ideaResult?['creatorStrategy'] as Map?) ?? const {});\n    final advanced = Map<String, dynamic>.from((ideaResult?['advancedIntelligence'] as Map?) ?? const {});
+    final strategy = Map<String, dynamic>.from((ideaResult?['creatorStrategy'] as Map?) ?? const {});
+    final advanced = Map<String, dynamic>.from((ideaResult?['advancedIntelligence'] as Map?) ?? const {});
     final positioning = Map<String, dynamic>.from((strategy['positioningHypothesis'] as Map?) ?? const {});
     final pillars = strategy['contentPillars'] as List<dynamic>? ?? [];
     final plan = Map<String, dynamic>.from((strategy['fourWeekStarterPlan'] as Map?) ?? const {});

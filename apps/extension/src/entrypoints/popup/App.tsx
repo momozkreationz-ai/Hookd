@@ -68,7 +68,8 @@ export default function App() {
   const [creatorSkills, setCreatorSkills] = useState('');
   const [creatorAudience, setCreatorAudience] = useState('');
   const [creatorGoals, setCreatorGoals] = useState('');
-  const [creatorStrategy, setCreatorStrategy] = useState<any>(null);\n  const [creatorAdvanced, setCreatorAdvanced] = useState<any>(null);
+  const [creatorStrategy, setCreatorStrategy] = useState<any>(null);
+  const [creatorAdvanced, setCreatorAdvanced] = useState<any>(null);
   const [mfaChallengeToken, setMfaChallengeToken] = useState('');
   const [mfaSetupToken, setMfaSetupToken] = useState('');
   const [mfaSecret, setMfaSecret] = useState('');
