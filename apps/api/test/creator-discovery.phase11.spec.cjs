@@ -7,7 +7,7 @@ function createService() {
   const prisma = {
     workspaceMembership: { findUnique: async () => ({ role: 'OWNER', workspace: { status: 'ACTIVE' } }) },
     youTubeChannel: { findFirst: async args => { queries.channel = args; return null; } },
-    creatorResearchRecord: { create: async () => ({ id: 'research-1' }) },
+    creatorResearchRecord: { create: async () => ({ id: 'research-1' }), findMany: async () => [] },
   };
   const billing = {
     assertFeature: async () => ({ allowed: true }),
