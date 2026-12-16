@@ -105,7 +105,7 @@ export class CreatorDiscoveryService {
     const keywords = terms(briefText);
     const classification = await this.classifyBrief(briefText, keywords, brief.useSemanticEmbeddings === true);
     const channel = await this.prisma.youTubeChannel.findFirst({
-      where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' },
+      where: { workspaceId, credential: { revokedAt: null } }, orderBy: { lastSyncedAt: 'desc' },
       include: { videos: { orderBy: { publishedAt: 'desc' }, take: 500,
         include: { snapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } } } },
     });

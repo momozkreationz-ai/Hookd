@@ -37,7 +37,7 @@ export class IntelligenceService {
     });
     if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
     const channel = await this.prisma.youTubeChannel.findFirst({
-      where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' },
+      where: { workspaceId, credential: { revokedAt: null } }, orderBy: { lastSyncedAt: 'desc' },
       include: { snapshots: { orderBy: { capturedAt: 'desc' }, take: 2 } },
     });
     if (!channel) throw new NotFoundException('Connect and sync a YouTube channel before requesting intelligence');
