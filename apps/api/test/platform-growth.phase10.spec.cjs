@@ -94,7 +94,7 @@ test('growth summary excludes YouTube records after the workspace connection is 
   await service.growthSummary('user-1', 'workspace-1', 30);
   assert.deepEqual(service.queries.channels.where, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
   assert.deepEqual(service.queries.platformMedia.where.account, { workspaceId: 'workspace-1', revokedAt: null });
-  assert.deepEqual(service.queries.youtubeVideos.where.channel, { workspaceId: 'workspace-1' });
+  assert.deepEqual(service.queries.youtubeVideos.where.channel, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
 });
 
 
@@ -102,5 +102,5 @@ test('workspace media retains previously synced records after account disconnect
   const service = fixture();
   await service.listWorkspaceMedia('user-1', 'workspace-1', {});
   assert.deepEqual(service.queries.platformMedia.where.account, { workspaceId: 'workspace-1' });
-  assert.deepEqual(service.queries.youtubeVideos.where.channel, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
+  assert.deepEqual(service.queries.youtubeVideos.where.channel, { workspaceId: 'workspace-1' });
 });
