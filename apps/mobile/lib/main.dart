@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api_client.dart';
+import 'upload_intelligence_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -283,6 +284,21 @@ class _HookdHomeState extends State<HookdHome> {
       Text('Upload analysis history · ${analysisHistory.length}', style: Theme.of(context).textTheme.titleLarge),
       ...analysisHistory.take(10).map((item) => ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.video_library_outlined), title: Text(item['title']?.toString() ?? item['fileName']?.toString() ?? 'Video analysis'), subtitle: Text(item['status']?.toString() ?? 'Unknown status'))),
       if (analysisHistory.isEmpty) const Text('No upload analyses yet.', style: TextStyle(color: Colors.white54)),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () async {
+          await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => UploadIntelligenceScreen(
+              api: widget.api,
+              workspaceId: workspaceId!,
+              canManage: canManageWorkspace,
+            ),
+          ));
+          if (mounted) await loadWorkspace();
+        },
+        icon: const Icon(Icons.video_camera_back_outlined),
+        label: const Text('Open Upload Intelligence'),
+      ),
       const SizedBox(height: 18),
       Text('Sync connected accounts', style: Theme.of(context).textTheme.titleLarge),
       ...accounts.map((a) => ListTile(contentPadding: EdgeInsets.zero, title: Text(a['displayName']?.toString() ?? a['username']?.toString() ?? 'Creator account'), subtitle: Text(a['platform']?.toString() ?? ''), trailing: canManageWorkspace ? IconButton(onPressed: busy ? null : () => run(() async { await widget.api.syncAccount(workspaceId!, a['id'].toString()); await loadWorkspace(); }), icon: const Icon(Icons.sync)) : null)),
