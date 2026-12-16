@@ -46,7 +46,8 @@ export function buildAdvancedCreatorIntelligence(input: {
   const own = input.benchmarks.find(row => row.role === 'workspace_channel');
   const peers = input.benchmarks.filter(row => row.role !== 'workspace_channel' && Number.isFinite(row.medianViewsPerDay));
   const peerValues = peers.map(row => row.medianViewsPerDay ?? 0).filter(value => value > 0).sort((a,b)=>a-b);
-  const peerMedian = peerValues.length ? peerValues[Math.floor(peerValues.length / 2)]! : null;
+  const middle = Math.floor(peerValues.length / 2);
+  const peerMedian = peerValues.length ? peerValues.length % 2 ? peerValues[middle]! : ((peerValues[middle - 1] ?? 0) + (peerValues[middle] ?? 0)) / 2 : null;
   const benchmarkSummary = {
     status: own && peers.length >= 3 ? 'COMPARATIVE_SAMPLE' : input.benchmarks.length ? 'LIMITED_SAMPLE' : 'NOT_AVAILABLE',
     windowDays: input.benchmarkWindowDays,

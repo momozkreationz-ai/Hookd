@@ -210,7 +210,8 @@ export default function App() {
           goals: creatorGoals.trim() || 'Build a sustainable creator channel',
         }),
       });
-      setCreatorStrategy(result.creatorStrategy ?? null);\n      setCreatorAdvanced(result.advancedIntelligence ?? null);
+      setCreatorStrategy(result.creatorStrategy ?? null);
+      setCreatorAdvanced(result.advancedIntelligence ?? null);
       setMessage('Creator strategy generated from your brief and any available workspace evidence.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Creator research could not be completed.');

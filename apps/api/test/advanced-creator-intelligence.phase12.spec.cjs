@@ -56,5 +56,5 @@ test('insufficient public benchmark cohorts never produce a relative index', () 
     benchmarkWindowDays: 7,
   });
   assert.equal(result.benchmarkSummary.relativeIndex, null);
-  assert.equal(result.benchmarkSummary.status, 'COMPARATIVE_SAMPLE');
+  assert.equal(result.benchmarkSummary.status, 'LIMITED_SAMPLE');
 });

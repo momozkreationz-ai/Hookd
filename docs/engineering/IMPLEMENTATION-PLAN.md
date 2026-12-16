@@ -50,7 +50,7 @@ Provider capability states, authorized audience/growth reporting, and publishing
 One authenticated, workspace-scoped intelligence contract shared by web, extension, and mobile.
 
 ### 12. Advanced creator intelligence
-Cross-reference saved public competitor research, market-topic signals, and benchmark samples against each creator brief. Return transparent comparable-creator relevance, evidence-qualified topic signals, benchmark context, evidence gaps, and testable content experiments. Preserve first-time creator support and clearly distinguish hypotheses from observed evidence..
+Cross-reference saved public competitor research, market-topic signals, and benchmark samples against each creator brief. Return transparent comparable-creator relevance, evidence-qualified topic signals, benchmark context, evidence gaps, and testable content experiments. Preserve first-time creator support and clearly distinguish hypotheses from observed evidence.
 
 ## Phase exit requirements
 
