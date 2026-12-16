@@ -72,3 +72,7 @@ test('earnings analytics is workspace scoped and accepts only supported windows'
     error => error.getStatus() === 400,
   );
 });
+
+test('earnings analytics rejects unsupported currency codes', async () => {
+  await assert.rejects(() => service().earningsInsights('user-1', 'workspace-1', 30, 'ABC'), error => error.getStatus() === 400);
+});

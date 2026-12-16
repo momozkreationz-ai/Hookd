@@ -42,12 +42,14 @@ export class YouTubeController {
 
   @Get('workspaces/:workspaceId/earnings')
   @UseGuards(AccessTokenGuard)
-  earnings(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Query('windowDays') windowDays?: string) {
+  earnings(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Query('windowDays') windowDays?: string, @Query('currency') currency?: string) {
     const days = windowDays === undefined ? 30 : Number(windowDays);
     if (!Number.isInteger(days) || ![7, 30, 90].includes(days)) {
       throw new BadRequestException('windowDays must be 7, 30, or 90');
     }
-    return this.youtube.earningsInsights(user.sub, workspaceId, days);
+    const currencyCode = currency ?? 'UGX';
+    if (!['UGX', 'USD', 'EUR', 'GBP'].includes(currencyCode)) throw new BadRequestException('currency must be UGX, USD, EUR, or GBP');
+    return this.youtube.earningsInsights(user.sub, workspaceId, days, currencyCode);
   }
 
   @Get('workspaces/:workspaceId/videos')

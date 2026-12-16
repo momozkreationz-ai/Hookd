@@ -230,20 +230,17 @@ export class YouTubeService {
       safeQuery('ageGroup,gender', 'viewerPercentage'),
       safeQuery('country', 'views'),
     ]);
-    const ageAndGender = demographics.status === 'AVAILABLE'
-      ? demographics.rows.map(row => ({
-          ageGroup: String(row.ageGroup ?? 'unknown'),
-          gender: String(row.gender ?? 'unknown'),
-          viewerPercentage: Number(row.viewerPercentage),
-        })).filter(row => Number.isFinite(row.viewerPercentage))
-      : null;
-    const viewsByCountry = geography.status === 'AVAILABLE'
-      ? geography.rows.map(row => ({
-          countryCode: String(row.country ?? 'ZZ'),
-          views: Number(row.views),
-        })).filter(row => Number.isFinite(row.views))
-      : null;
-    const status = ageAndGender || viewsByCountry
+    const ageAndGender = demographics.status === 'AVAILABLE' ? demographics.rows.flatMap(row => {
+      if (row.viewerPercentage === null || row.viewerPercentage === undefined) return [];
+      const viewerPercentage = Number(row.viewerPercentage);
+      return Number.isFinite(viewerPercentage) ? [{ ageGroup: String(row.ageGroup ?? 'unknown'), gender: String(row.gender ?? 'unknown'), viewerPercentage }] : [];
+    }) : null;
+    const viewsByCountry = geography.status === 'AVAILABLE' ? geography.rows.flatMap(row => {
+      if (row.views === null || row.views === undefined) return [];
+      const views = Number(row.views);
+      return Number.isFinite(views) ? [{ countryCode: String(row.country ?? 'ZZ'), views }] : [];
+    }) : null;
+    const status = (ageAndGender?.length ?? 0) > 0 || (viewsByCountry?.length ?? 0) > 0
       ? 'AVAILABLE'
       : [demographics.status, geography.status].includes('PERMISSION_REQUIRED')
         ? 'PERMISSION_REQUIRED'
@@ -268,20 +265,21 @@ export class YouTubeService {
     };
   }
 
-  async earningsInsights(userId: string, workspaceId: string, windowDays = 30) {
+  async earningsInsights(userId: string, workspaceId: string, windowDays = 30, currencyCode = 'UGX') {
     const membership = await this.prisma.workspaceMembership.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
       include: { workspace: true },
     });
     if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
+    if (!['UGX', 'USD', 'EUR', 'GBP'].includes(currencyCode)) throw new BadRequestException('currency must be UGX, USD, EUR, or GBP');
 
     const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId } });
     if (!credential || credential.revokedAt) {
       return {
         platform: 'YOUTUBE', status: 'NOT_CONNECTED',
         message: 'Connect a YouTube channel to check provider-reported estimated earnings.',
-        totalEstimatedRevenue: null, currency: null, daily: null,
+        totalEstimatedRevenue: null, currency: currencyCode, daily: null,
       };
     }
 
@@ -290,14 +288,14 @@ export class YouTubeService {
       return {
         platform: 'YOUTUBE', status: 'PERMISSION_REQUIRED',
         message: 'YouTube estimated earnings require an optional monetary analytics permission. Hookd has not requested it and will not request it unless you explicitly approve.',
-        totalEstimatedRevenue: null, currency: null, daily: null,
+        totalEstimatedRevenue: null, currency: currencyCode, daily: null,
       };
     }
     if (!grantedScopes.includes('https://www.googleapis.com/auth/youtube.readonly')) {
       return {
         platform: 'YOUTUBE', status: 'PERMISSION_REQUIRED',
         message: 'The connected account is missing a read-only YouTube permission required for Analytics reports. No permission request has been made.',
-        totalEstimatedRevenue: null, currency: null, daily: null,
+        totalEstimatedRevenue: null, currency: currencyCode, daily: null,
       };
     }
 
@@ -313,16 +311,17 @@ export class YouTubeService {
     try {
       const response = await analytics.reports.query({
         ids: 'channel==MINE', startDate, endDate, dimensions: 'day',
-        metrics: 'estimatedRevenue', currency: 'USD', maxResults: 200,
+        metrics: 'estimatedRevenue', currency: currencyCode, maxResults: 200,
       });
       const headers = (response.data.columnHeaders ?? []).map(header => header.name ?? '');
       const rows = (response.data.rows ?? []).map(row =>
         Object.fromEntries(headers.map((name, index) => [name, row[index]])),
       );
-      const daily = rows.map(row => ({
-        date: String(row.day ?? ''),
-        estimatedRevenue: Number(row.estimatedRevenue),
-      })).filter(row => row.date && Number.isFinite(row.estimatedRevenue));
+      const daily = rows.flatMap(row => {
+        if (row.estimatedRevenue === null || row.estimatedRevenue === undefined) return [];
+        const estimatedRevenue = Number(row.estimatedRevenue);
+        return row.day && Number.isFinite(estimatedRevenue) ? [{ date: String(row.day), estimatedRevenue }] : [];
+      });
       const status = daily.length ? 'AVAILABLE' : 'NO_DATA';
       return {
         platform: 'YOUTUBE',
@@ -333,7 +332,7 @@ export class YouTubeService {
         reportingPeriod: { startDate, endDate, days: windowDays },
         provenance: { source: 'YouTube Analytics API v2', metric: 'estimatedRevenue', retrievedAt: new Date().toISOString() },
         totalEstimatedRevenue: status === 'AVAILABLE' ? daily.reduce((sum, row) => sum + row.estimatedRevenue, 0) : null,
-        currency: status === 'AVAILABLE' ? 'USD' : null,
+        currency: currencyCode,
         daily: status === 'AVAILABLE' ? daily : null,
         confirmedPayout: null,
         perVideo: null,
@@ -346,7 +345,7 @@ export class YouTubeService {
         message: 'YouTube did not provide an earnings report for this connection. This can reflect channel eligibility or provider authorization; Hookd will not assume the reason or estimate revenue from views.',
         reportingPeriod: { startDate, endDate, days: windowDays },
         provenance: { source: 'YouTube Analytics API v2', retrievedAt: new Date().toISOString() },
-        totalEstimatedRevenue: null, currency: null, daily: null,
+        totalEstimatedRevenue: null, currency: currencyCode, daily: null,
         confirmedPayout: null, perVideo: null,
       };
     }

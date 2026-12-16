@@ -62,7 +62,7 @@ Turn Hookd's existing creator and cross-platform data into trustworthy growth an
 - Provide a unified creator growth overview while retaining platform-specific detail and source links.
 
 ### 5. Web and mobile experience
-- Add a Growth section to the authenticated dashboard with overview, trends, and audience insight views.
+- Add a Growth section to the authenticated web dashboard and Flutter companion with overview, trends, audience insight views, and estimated earnings capability states.
 - Add responsive mobile layouts and loading, empty, stale-data, unsupported-permission, and error states.
 - Keep charts accessible with text summaries and clearly labelled date ranges.
 - Preserve existing dashboard navigation and all current sections.

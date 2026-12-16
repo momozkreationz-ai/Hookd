@@ -114,6 +114,10 @@ class HookdApi {
   Future<Map<String, dynamic>> media(String workspaceId) async =>
       (await _request('GET', '/platforms/workspaces/$workspaceId/media?limit=30', authenticated: true)) as Map<String, dynamic>;
 
+  Future<Map<String, dynamic>> growthSummary(String workspaceId, int windowDays) async => (await _request('GET', '/platforms/workspaces/$workspaceId/growth?windowDays=$windowDays', authenticated: true)) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> youtubeAudience(String workspaceId, int windowDays) async => (await _request('GET', '/youtube/workspaces/$workspaceId/audience?windowDays=$windowDays', authenticated: true)) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> youtubeEarnings(String workspaceId, int windowDays, String currency) async => (await _request('GET', '/youtube/workspaces/$workspaceId/earnings?windowDays=$windowDays&currency=$currency', authenticated: true)) as Map<String, dynamic>;
+
   Future<List<dynamic>> savedItems(String workspaceId) async =>
       (await _request('GET', '/dashboard/workspaces/$workspaceId/saved', authenticated: true)) as List<dynamic>;
 

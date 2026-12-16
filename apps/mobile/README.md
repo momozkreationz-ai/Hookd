@@ -21,6 +21,7 @@ For an Android emulator against a local API, the default API URL is `http://10.0
 - Secure access-token storage and an HTTP-only refresh-cookie jar.
 - Workspace selection from the authenticated session.
 - Workspace-scoped platform connection status, connected accounts, and normalized media.
+- Growth summaries, YouTube audience insights, and permission-gated estimated earnings with 7/30/90-day windows and UGX/USD/EUR/GBP reporting currency.
 - Explicit unavailable metric states; missing values are never shown as zero.
 - Logout and session refresh.
 
