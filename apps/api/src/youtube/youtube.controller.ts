@@ -40,6 +40,16 @@ export class YouTubeController {
     return this.youtube.audienceInsights(user.sub, workspaceId, days);
   }
 
+  @Get('workspaces/:workspaceId/earnings')
+  @UseGuards(AccessTokenGuard)
+  earnings(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Query('windowDays') windowDays?: string) {
+    const days = windowDays === undefined ? 30 : Number(windowDays);
+    if (!Number.isInteger(days) || ![7, 30, 90].includes(days)) {
+      throw new BadRequestException('windowDays must be 7, 30, or 90');
+    }
+    return this.youtube.earningsInsights(user.sub, workspaceId, days);
+  }
+
   @Get('workspaces/:workspaceId/videos')
   @UseGuards(AccessTokenGuard)
   videos(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Query('limit') limit?: string) {
