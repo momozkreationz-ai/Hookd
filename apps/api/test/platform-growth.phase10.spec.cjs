@@ -3,13 +3,13 @@ const assert = require('node:assert/strict');
 const { PlatformAnalyticsService } = require('../dist/platforms/platform-analytics.service.js');
 
 const date = value => new Date(value);
-function fixture({ membership = { role: 'OWNER', workspace: { status: 'ACTIVE' } }, channels = [], accounts = [] } = {}) {
+function fixture({ membership = { role: 'OWNER', workspace: { status: 'ACTIVE' } }, channels = [], accounts = [], otherPublishedMedia = [], youtubePublishedMedia = [] } = {}) {
   return new PlatformAnalyticsService({
     workspaceMembership: { findUnique: async () => membership },
     youTubeChannel: { findMany: async () => channels },
     platformAccount: { findMany: async () => accounts },
-    platformMediaItem: { findMany: async () => [], count: async () => 0 },
-    youTubeVideo: { findMany: async () => [], count: async () => 0 },
+    platformMediaItem: { findMany: async () => otherPublishedMedia, count: async () => 0 },
+    youTubeVideo: { findMany: async () => youtubePublishedMedia, count: async () => 0 },
   });
 }
 
@@ -63,4 +63,24 @@ test('growth summary is workspace-member scoped and reports connected platform c
   const result = await service.growthSummary('user-1', 'workspace-1');
   assert.equal(result.dataCoverage.connectedTikTokOrInstagramAccounts, 2);
   assert.deepEqual(result.connectedAccounts.map(account => account.platform), ['TIKTOK', 'INSTAGRAM']);
+});
+
+test('growth summary reports publishing cadence from source publication dates per platform', async () => {
+  const now = new Date();
+  const service = fixture({
+    otherPublishedMedia: [
+      { publishedAt: date(now.getTime() - 2 * 86_400_000), account: { platform: 'TIKTOK' } },
+      { publishedAt: date(now.getTime() - 5 * 86_400_000), account: { platform: 'TIKTOK' } },
+      { publishedAt: date(now.getTime() - 3 * 86_400_000), account: { platform: 'INSTAGRAM' } },
+    ],
+    youtubePublishedMedia: [
+      { publishedAt: date(now.getTime() - 4 * 86_400_000) },
+    ],
+  });
+  const result = await service.growthSummary('user-1', 'workspace-1', 7);
+  assert.deepEqual(result.publishingCadence.map(row => [row.platform, row.publishedPosts]), [
+    ['YOUTUBE', 1], ['TIKTOK', 2], ['INSTAGRAM', 1],
+  ]);
+  assert.equal(result.publishingCadence[0].averagePerWeek, 1);
+  assert.ok(result.publishingCadence.every(row => row.status === 'SOURCE_PUBLICATION_DATES'));
 });
