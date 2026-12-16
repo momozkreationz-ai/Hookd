@@ -1,126 +1,143 @@
-# Hookd self-hosted staging deployment (free-tier target)
+# Hookd deployment on Google Cloud Platform
 
-This is the provider-neutral Docker Compose deployment for the current Hookd monorepo. It provides an alternative to upgrading Railway while retaining the Railway runbook as an optional provider-specific reference.
+This is the deployment runbook for Hookd's agreed hosting provider: **Google Cloud Platform (GCP)**. The current deployment uses the repository's existing Docker Compose production stack on a Linux Compute Engine virtual machine. It does not require a Kubernetes migration.
 
-## Why this deployment shape
+## Deployment architecture
 
-The current repository contains a Next.js web app, a NestJS API, and a BullMQ worker entry point built from the API application. The worker runs FFmpeg/FFprobe for authorized upload analysis. These are ordinary Node.js container workloads; the API and media worker need a real container host and cannot simply be moved to a static-site host or a Cloudflare Worker without a runtime migration.
+Run these containers on one Compute Engine VM for the first controlled staging/beta environment:
 
-For the first no-subscription staging environment, run the existing containers together on one Linux VM using Docker Compose:
+- Caddy: public HTTPS reverse proxy for the web app and API subdomain.
+- Next.js web dashboard: private container on port 3001.
+- NestJS API: private container on port 3000.
+- BullMQ upload worker: separate process using the API image; FFmpeg/FFprobe are required for video analysis.
+- PostgreSQL 16 with pgvector: persistent Docker volume.
+- Redis 7: private network and persistent append-only file storage.
 
-- Caddy: HTTPS termination and reverse proxy.
-- Next.js web: private container, exposed through Caddy.
-- NestJS API: private container, exposed on a separate API subdomain.
-- BullMQ worker: dedicated process from the same API image.
-- PostgreSQL 16 with pgvector: persistent local volume.
-- Redis 7: persistent AOF volume for BullMQ.
+PostgreSQL and Redis must never be exposed to the public internet. The production Compose file is `infrastructure/docker/docker-compose.production.yml`; the deployment workflow validates its configuration and builds the API, worker and web images. That workflow is CI validation, not a live cloud deployment.
 
-The database and Redis are not exposed to the public internet. No Railway upgrade is required. Cloudflare can optionally manage DNS, and an S3-compatible provider such as Cloudflare R2 can be used for media objects.
+## Important free-tier and capacity facts
 
-## Free VM candidate
+Google Cloud's current Compute Engine Free Tier is limited to one non-preemptible `e2-micro` VM in one of three US regions (`us-west1`, `us-central1`, or `us-east1`), 30 GB-months of standard persistent disk, and 1 GB/month of qualifying outbound transfer from North America. An `e2-micro` has only 1 GB RAM. This is **not sufficient for Hookd's complete stack**, especially PostgreSQL, the web app, the API, Redis and FFmpeg video processing running together.
 
-Oracle Cloud Infrastructure (OCI) Always Free is the best-fit candidate found for a single-VM Docker deployment:
+Google Cloud's Free Trial currently provides $300 credit for 90 days. A Free Trial account is not billed during the trial, but resources are stopped if the trial ends or credit is exhausted without upgrading. Upgrading to a paid billing account changes the billing risk and can result in charges beyond credits and Free Tier limits.
 
-- Up to 2 Ampere A1 OCPUs and 12 GB RAM total per Always Free tenancy (current documented allowance).
-- Up to 200 GB Always Free block volume storage.
-- Always Free compute must be provisioned in the account's home region.
-- Capacity is not guaranteed; OCI may report that the selected shape is out of host capacity.
-- OCI can reclaim an Always Free VM if it remains below its documented CPU, network and (for A1) memory utilization thresholds over a seven-day period.
-- OCI signup requires a credit/debit card for identity verification and may place a temporary authorization hold. Do not upgrade to Pay As You Go or provision resources that are not explicitly marked Always Free.
+**Do not select the e2-micro and call it a production host. Do not upgrade the billing account or create resources outside the trial/Free Tier without the owner's explicit approval.** A practical single-VM starting point for a controlled Hookd staging environment is an 8 GB RAM class VM (for example, `e2-standard-2`), subject to checking the live estimate and available trial credit before creation. This is a paid-usage machine type unless fully covered by trial credit; it is not an always-free entitlement.
 
 Official references:
-- https://www.oracle.com/cloud/free/
-- https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+- Google Cloud Free Program and trial terms: https://cloud.google.com/free
+- Free Tier usage limits: https://docs.cloud.google.com/free/docs/free-cloud-features
+- Compute Engine machine families: https://docs.cloud.google.com/compute/docs/general-purpose-machines
+- Compute Engine pricing: https://cloud.google.com/compute/pricing
+- Cloud Billing budgets: https://cloud.google.com/billing/docs/how-to/budgets
 
-If card verification is not acceptable or the Always Free shape is unavailable in the home region, do not create paid resources. Keep the Compose deployment provider-neutral and select another free VM option before provisioning.
+## Cost and billing safety gates
 
-## External requirements
+Before provisioning:
 
-1. A Linux VM with Docker Engine and the Docker Compose plugin.
-2. A DNS hostname for the web app and its api subdomain. A free DNS hostname may be used for staging. Both A records must point to the VM public IP.
-3. TCP ports 80 and 443 open to the VM. Caddy obtains and renews TLS certificates automatically.
-4. A strong URL-safe PostgreSQL password and a unique JWT secret.
-5. Google OAuth credentials and the YouTube API key when YouTube integrations are enabled.
-6. S3-compatible object storage credentials when upload storage is enabled. Configure the bucket CORS rules for the exact web/extension origins and use the provider's public HTTPS endpoint for presigned browser uploads.
+1. Confirm that the Google Cloud project is linked to a **Free Trial** billing account, not a paid billing account.
+2. Confirm the remaining credit and expiry date in Cloud Billing.
+3. Estimate the VM, boot disk, external IPv4 address, network egress, snapshots and any storage services in the Google Cloud Pricing Calculator.
+4. Create a small budget with email alerts at 50%, 75% and 90% of the agreed limit. A budget alert is monitoring only; it does not cap spending or automatically stop resources.
+5. Keep the paid-account **Activate/Upgrade** action untouched. Do not enable paid billing to keep services running after the trial.
+6. Do not provision the VM until the owner has reviewed and explicitly approved the selected machine, region, disk and expected credit consumption.
 
-The Compose stack stores Postgres, Redis and Caddy state on persistent Docker volumes. Keep a separate off-VM copy of database backups. A VM disk is not a backup strategy.
+If the account is not yet verified or does not show an active Free Trial billing account, stop at this point. Repository preparation can continue without cloud resources.
 
-## Configure the VM
+## Compute Engine VM requirements
 
-Install Docker Engine and the Compose plugin using the official instructions for the VM's Linux distribution. Then:
+For a single-VM staging/beta deployment, confirm these settings against the current estimate before creating the instance:
+
+- Linux image supported by Docker Engine (Ubuntu LTS is a straightforward choice).
+- At least 8 GB RAM for the complete initial stack; video worker concurrency should start at 1.
+- Boot disk sized for the operating system, Docker images, logs and temporary video processing. Keep PostgreSQL data and backups under explicit disk monitoring.
+- A reserved external IPv4 address only if its current pricing is understood and approved. Avoid leaving unattached addresses allocated.
+- Firewall ingress limited to TCP 80 and 443 from the internet; SSH should be restricted to the owner's trusted IP range or use Google Cloud OS Login/IAP where configured.
+- A service account with only the permissions needed by the deployed workload. Do not download or commit service-account key files.
+- Region selected by comparing price, available machine types, network latency to the target audience and current quota. Do not assume the Free Tier US regions are suitable or free for a larger VM.
+
+Do not expose TCP 5432 (PostgreSQL), 6379 (Redis), or internal application ports 3000/3001 publicly.
+
+## DNS, TLS and application configuration
+
+1. Choose a domain or staging hostname and configure two DNS A records to the VM's external IP:
+   - `<your-domain>` for the web dashboard.
+   - `api.<your-domain>` for the API.
+2. Set `HOOKD_DOMAIN` to the web hostname.
+3. Set `CORS_ORIGINS` to the exact trusted web origin and, only if required, the exact Chrome extension origin.
+4. Set `GOOGLE_REDIRECT_URI` to `https://api.<your-domain>/api/v1/youtube/oauth/callback`.
+5. Generate unique high-entropy PostgreSQL and JWT secrets. The PostgreSQL password must remain URL-safe because it is embedded in `DATABASE_URL`.
+6. Keep `.env.production` on the VM only, restrict its permissions, and never commit it or place secrets in frontend build arguments.
+7. Configure Google OAuth's authorized redirect URI and authorized origins to match the deployed hostnames exactly.
+
+Caddy obtains and renews TLS certificates after DNS resolves to the VM and ports 80/443 are reachable.
+
+## Media storage gate
+
+Hookd's upload intelligence needs private object storage for source videos and derived assets. The Compose file does not provision object storage. The environment template exposes S3-compatible `OBJECT_STORAGE_*` settings, but do not assume a Google Cloud Storage bucket is compatible until the current storage adapter, signing implementation, upload CORS and signed URL flows have been verified together.
+
+Before enabling uploads in the cloud:
+- Confirm the backend storage adapter and whether it supports Google Cloud Storage's XML interoperability API or requires a different adapter.
+- Use a private bucket, least-privilege credentials, short-lived signed URLs and exact CORS origins.
+- Confirm retention/deletion policy and verify that expired source videos and derived assets are actually removed.
+- Keep upload/AI analysis disabled until storage and user-consent paths pass end-to-end tests.
+- Do not store video uploads on the VM boot disk as a substitute for object storage.
+
+## Prepare and deploy
+
+On the VM, install Docker Engine and the Docker Compose plugin from the official instructions for its Linux distribution. Then:
 
 ```sh
-git clone https://github.com/kiggundu256/Hookd.git
+git clone https://github.com/momozkreationz-ai/Hookd.git
 cd Hookd
 git checkout develop
 cp .env.production.example .env.production
+chmod 600 .env.production
 ```
 
-Edit .env.production:
-
-- Set HOOKD_DOMAIN to the web hostname.
-- Set CORS_ORIGINS to the exact web origin.
-- Set GOOGLE_REDIRECT_URI to https://api.<your-domain>/api/v1/youtube/oauth/callback.
-- Add the exact Chrome extension origin to CORS_ORIGINS after the extension ID is known if the extension calls the API directly.
-- Replace the PostgreSQL password and JWT secret with unique random values. Keep the PostgreSQL password URL-safe (letters, numbers, underscore and hyphen) because it is embedded in DATABASE_URL.
-- Add OAuth, YouTube and S3-compatible storage credentials only when those integrations are ready.
-
-Never commit .env.production, paste secrets into GitHub issues, or put server credentials in frontend build variables.
-
-Validate before starting:
+Fill in the required production values without copying secrets into GitHub. Then validate:
 
 ```sh
 chmod +x scripts/deploy/*.sh
 scripts/deploy/check-production.sh
 ```
 
-## DNS and firewall
-
-Create these DNS A records, both pointing to the VM public IP:
-
-- your-domain -> VM public IP
-- api.your-domain -> VM public IP
-
-Allow inbound TCP 80 and 443. Do not open PostgreSQL (5432) or Redis (6379) to the public internet. Caddy needs the hostnames to resolve publicly before it can issue certificates.
-
-## Start and verify
+Only after the billing, VM, DNS, secrets and media-storage gates have been approved and configured:
 
 ```sh
 docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml up -d --build
 docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml ps
-docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml logs -f api worker web caddy
+docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml logs --tail=200 api worker web caddy
 ```
 
-Verify:
+The API container applies Prisma migrations before starting. The worker is a separate process and must be checked independently. Start with upload worker concurrency 1.
 
-- https://your-domain loads the dashboard.
-- https://api.your-domain/api/v1/health returns the API liveness response.
-- https://api.your-domain/api/v1/health/ready returns readiness only after PostgreSQL is reachable.
-- API and worker logs show successful Redis connections and no repeated queue failures.
-- Registration, login, workspace creation, YouTube OAuth, creator discovery, dashboard requests and authorized upload flows are tested before inviting beta users.
+## Verification and release gate
 
-The API container runs Prisma migrations before starting. The worker waits for API readiness and uses the same database and Redis services. The worker is a separate process; it is not silently disabled just because the API is healthy.
+Verify all of the following before inviting beta users:
 
-## Backups and recovery
+- `https://<your-domain>` loads the dashboard with valid TLS.
+- `https://api.<your-domain>/api/v1/health` returns the liveness response.
+- `https://api.<your-domain>/api/v1/health/ready` reports readiness only when PostgreSQL is reachable.
+- API and worker logs show successful database and Redis connections without repeated queue failures.
+- Registration, login, workspace role enforcement and session handling work.
+- YouTube OAuth completes with the exact production redirect URI.
+- Creator discovery and dashboard requests work against the deployed API.
+- Upload consent, private upload, resumable multipart completion, analysis processing, cancellation and retention are tested with a non-sensitive test video.
+- PostgreSQL and Redis remain inaccessible from the public internet.
+- Backups can be created and restored in a separate test database before relying on them.
 
-Create a database backup:
+A successful Docker build or GitHub Actions run is not proof of a live deployment or end-to-end production readiness.
+
+## Backups and operations
+
+Use the repository's backup script:
 
 ```sh
 scripts/deploy/backup-postgres.sh
 ```
 
-Restore only after taking a current backup and confirming the target database can be replaced:
+Keep encrypted backups off the VM. A local Docker volume is not a backup. Test restores periodically and document recovery time and data-loss expectations. Monitor disk space, memory, CPU, worker queue depth, logs, database size and remaining trial credit.
 
-```sh
-scripts/deploy/restore-postgres.sh backups/hookd-db-YYYYMMDDTHHMMSSZ.dump
-```
+## Shutdown and trial expiry
 
-Copy backups off the VM regularly. The script retains the latest seven days of local dump files; it does not provide off-site backup or point-in-time recovery.
-
-## Cost and capability guardrails
-
-- The VM target is $0 only while all resources remain within OCI Always Free allowances. Always Free availability is not guaranteed.
-- The Compose stack itself does not create paid cloud resources.
-- Optional object storage, email delivery, OAuth, AI APIs, domain registration and network egress may have separate limits or charges. Keep optional paid integrations disabled until explicitly approved.
-- Free hosting is appropriate for development and a small controlled beta, not a promise of production-grade uptime or unlimited video processing.
-- Monitor VM utilization, storage, database size, Redis memory, logs and backup freshness. Do not scale beyond Always Free limits without an explicit cost decision.
+If the trial credit is close to exhaustion or the trial expiry is approaching, stop the VM and any billable resources before the trial closes unless the owner explicitly approves a paid-billing decision. Do not click Activate/Upgrade as an automatic continuity fix. Export and verify database backups and required object data before stopping resources; Google documents that trial resources can be stopped and later deleted after the grace period.
