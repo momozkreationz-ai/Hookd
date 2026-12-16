@@ -291,7 +291,7 @@ class _HookdHomeState extends State<HookdHome> {
 
 
   Widget creatorStrategyPanel() {
-    final strategy = Map<String, dynamic>.from((ideaResult?['creatorStrategy'] as Map?) ?? const {});
+    final strategy = Map<String, dynamic>.from((ideaResult?['creatorStrategy'] as Map?) ?? const {});\n    final advanced = Map<String, dynamic>.from((ideaResult?['advancedIntelligence'] as Map?) ?? const {});
     final positioning = Map<String, dynamic>.from((strategy['positioningHypothesis'] as Map?) ?? const {});
     final pillars = strategy['contentPillars'] as List<dynamic>? ?? [];
     final plan = Map<String, dynamic>.from((strategy['fourWeekStarterPlan'] as Map?) ?? const {});
@@ -340,6 +340,23 @@ class _HookdHomeState extends State<HookdHome> {
             );
           }),
           const SizedBox(height: 6),
+          if (advanced.isNotEmpty) ...[
+            const Divider(),
+            Text('Advanced creator intelligence', style: Theme.of(context).textTheme.titleSmall),
+            Text('Evidence status: ${advanced['status'] ?? 'CREATOR_BRIEF_ONLY'}', style: const TextStyle(color: Color(0xFF93C5FD), fontSize: 12)),
+            const SizedBox(height: 6),
+            Text('Comparable creators', style: Theme.of(context).textTheme.titleSmall),
+            ...((advanced['comparableCreators'] as List<dynamic>?) ?? []).take(4).map((raw) {
+              final item = Map<String, dynamic>.from(raw as Map);
+              return ListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(item['title']?.toString() ?? 'Public creator'), subtitle: Text(item['reason']?.toString() ?? 'Public search candidate'), trailing: Text('${item['relevanceScore'] ?? 0}/100'));
+            }),
+            Text('Content experiments', style: Theme.of(context).textTheme.titleSmall),
+            ...((advanced['recommendedExperiments'] as List<dynamic>?) ?? []).map((raw) {
+              final item = Map<String, dynamic>.from(raw as Map);
+              return ListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(item['topic']?.toString() ?? 'Topic test'), subtitle: Text(item['experiment']?.toString() ?? ''));
+            }),
+            ...((advanced['evidenceGaps'] as List<dynamic>?) ?? []).map((gap) => Text('• ${gap.toString()}', style: const TextStyle(color: Colors.white54, fontSize: 11))),
+          ],
           const Text('Treat niche and positioning results as hypotheses. Validate them with public market research and your own audience feedback.',
             style: TextStyle(color: Colors.white54, fontSize: 11)),
         ]),

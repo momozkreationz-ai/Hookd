@@ -68,7 +68,7 @@ export default function App() {
   const [creatorSkills, setCreatorSkills] = useState('');
   const [creatorAudience, setCreatorAudience] = useState('');
   const [creatorGoals, setCreatorGoals] = useState('');
-  const [creatorStrategy, setCreatorStrategy] = useState<any>(null);
+  const [creatorStrategy, setCreatorStrategy] = useState<any>(null);\n  const [creatorAdvanced, setCreatorAdvanced] = useState<any>(null);
   const [mfaChallengeToken, setMfaChallengeToken] = useState('');
   const [mfaSetupToken, setMfaSetupToken] = useState('');
   const [mfaSecret, setMfaSecret] = useState('');
@@ -189,7 +189,7 @@ export default function App() {
   async function signOut() {
     await chrome.storage.session.clear();
     setSession(null); setWorkspaceId(''); setAnalysis(null); setFile(null); setPlatforms([]); setCreatorMedia([]);
-    setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null);
+    setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null);
     setConsent(false); setAiConsent(false);
     setMessage('Signed out. Your extension session token was cleared.');
   }
@@ -209,7 +209,7 @@ export default function App() {
           goals: creatorGoals.trim() || 'Build a sustainable creator channel',
         }),
       });
-      setCreatorStrategy(result.creatorStrategy ?? null);
+      setCreatorStrategy(result.creatorStrategy ?? null);\n      setCreatorAdvanced(result.advancedIntelligence ?? null);
       setMessage('Creator strategy generated from your brief and any available workspace evidence.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Creator research could not be completed.');
@@ -367,6 +367,15 @@ export default function App() {
               <b style={{ fontSize: 11 }}>{pillar.name}</b>
               <p style={{ color: '#91a4bf', fontSize: 10, margin: '4px 0' }}>Evidence: {pillar.evidence?.status || 'HYPOTHESIS'} · {pillar.evidence?.matchingVideos ?? 0} matching videos</p>
             </div>)}
+            {creatorAdvanced && <>
+              <p style={{ color: '#8dbdff', fontSize: 11, marginTop: 10 }}>Advanced intelligence · {creatorAdvanced.status?.replaceAll('_', ' ')}</p>
+              {(creatorAdvanced.comparableCreators || []).slice(0, 3).map((item: any) => <div key={item.channelId} style={{ borderTop: '1px solid #26354c', paddingTop: 6, marginTop: 6 }}>
+                <b style={{ fontSize: 11 }}>{item.title} · {item.relevanceScore}/100</b>
+                <p style={{ color: '#91a4bf', fontSize: 10 }}>{item.reason}</p>
+              </div>)}
+              {(creatorAdvanced.recommendedExperiments || []).slice(0, 2).map((item: any) => <p key={item.topic} style={{ color: '#c6d3e8', fontSize: 10 }}><b>{item.topic}:</b> {item.experiment}</p>)}
+              {(creatorAdvanced.evidenceGaps || []).slice(0, 2).map((gap: string) => <p key={gap} style={{ color: '#91a4bf', fontSize: 10 }}>Evidence gap: {gap}</p>)}
+            </>}
             <p style={{ color: '#91a4bf', fontSize: 10 }}>Four-week starter plan · {creatorStrategy.fourWeekStarterPlan?.suggestedCadence?.postsPerWeek ?? 2} suggested posts/week. This is an experiment, not a performance forecast.</p>
           </>}
         </section>
