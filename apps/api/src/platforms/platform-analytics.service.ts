@@ -111,7 +111,7 @@ export class PlatformAnalyticsService {
     const windowStart = new Date(now.getTime() - windowDays * 86_400_000);
     const [channels, accounts, otherPublishedMedia, youtubePublishedMedia] = await Promise.all([
       this.prisma.youTubeChannel.findMany({
-        where: { workspaceId },
+        where: { workspaceId, credential: { revokedAt: null } },
         include: { snapshots: { orderBy: { capturedAt: 'desc' }, take: 100 } },
         orderBy: { lastSyncedAt: 'desc' },
       }),
@@ -128,7 +128,7 @@ export class PlatformAnalyticsService {
         select: { publishedAt: true, account: { select: { platform: true } } },
       }),
       this.prisma.youTubeVideo.findMany({
-        where: { channel: { workspaceId }, publishedAt: { gte: windowStart, lte: now } },
+        where: { channel: { workspaceId, credential: { revokedAt: null } }, publishedAt: { gte: windowStart, lte: now } },
         select: { publishedAt: true },
       }),
     ]);
@@ -146,7 +146,8 @@ export class PlatformAnalyticsService {
       publishedPosts: cadenceCounts[platform],
       windowDays,
       averagePerWeek: Number((cadenceCounts[platform] / windowDays * 7).toFixed(2)),
-      status: 'SOURCE_PUBLICATION_DATES',
+      status: 'OBSERVED_SOURCE_RECORDS',
+      coverage: 'SYNCED_MEDIA_RECORDS_ONLY',
     }));
 
     const youtube = channels.map((channel) => {
