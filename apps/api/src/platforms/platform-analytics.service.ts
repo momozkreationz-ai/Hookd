@@ -126,12 +126,13 @@ export class PlatformAnalyticsService {
       const snapshots = channel.snapshots;
       const latest = snapshots[0];
       const baseline = snapshots.find((snapshot) => snapshot.capturedAt <= windowStart);
+      const hasComparableWindow = Boolean(latest && baseline && latest.capturedAt > windowStart && latest.capturedAt > baseline.capturedAt);
       const delta = (current: bigint | null | undefined, previous: bigint | null | undefined) =>
         current === null || current === undefined || previous === null || previous === undefined
           ? null : Number(current - previous);
-      const viewsDelta = latest && baseline ? delta(latest.viewCount, baseline.viewCount) : null;
-      const subscribersDelta = latest && baseline ? delta(latest.subscriberCount, baseline.subscriberCount) : null;
-      const videosDelta = latest && baseline ? delta(latest.videoCount, baseline.videoCount) : null;
+      const viewsDelta = hasComparableWindow && latest && baseline ? delta(latest.viewCount, baseline.viewCount) : null;
+      const subscribersDelta = hasComparableWindow && latest && baseline ? delta(latest.subscriberCount, baseline.subscriberCount) : null;
+      const videosDelta = hasComparableWindow && latest && baseline ? delta(latest.videoCount, baseline.videoCount) : null;
       return {
         platform: 'YOUTUBE' as const,
         account: { id: channel.id, displayName: channel.title, externalAccountId: channel.platformId },
@@ -142,7 +143,7 @@ export class PlatformAnalyticsService {
           videos: Number(latest.videoCount),
           capturedAt: latest.capturedAt.toISOString(),
         } : null,
-        change: baseline && latest ? {
+        change: hasComparableWindow && baseline && latest ? {
           views: viewsDelta,
           subscribers: subscribersDelta,
           videos: videosDelta,
@@ -153,7 +154,7 @@ export class PlatformAnalyticsService {
           views: null, subscribers: null, videos: null,
           baselineCapturedAt: null,
           latestCapturedAt: latest?.capturedAt.toISOString() ?? null,
-          status: 'INSUFFICIENT_HISTORY',
+          status: latest && latest.capturedAt <= windowStart ? 'STALE_SNAPSHOT' : 'INSUFFICIENT_HISTORY',
         },
       };
     });
