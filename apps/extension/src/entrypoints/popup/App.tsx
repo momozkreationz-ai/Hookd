@@ -4,6 +4,8 @@ type Workspace = { id: string; name: string; role: string };
 type Session = { accessToken: string; user: { email: string; displayName?: string | null }; workspaces: Workspace[] };
 type Finding = { id: string; category: string; title: string; explanation: string; recommendation?: string | null; confidence: string; priority: number; evidence?: Record<string, unknown> | null };
 type Analysis = { id: string; status: string; title: string; fileName: string; aiAnalysisStatus?: string | null; aiModel?: string | null; transcriptText?: string | null; findings?: Finding[]; visualFrames?: Array<{ timestampSeconds: number; imageUrl: string }>; publishedVideoId?: string | null; publishedVideoUrl?: string | null; outcomeSnapshots?: Array<{ capturedAt: string; views: number; likes: number | null; comments: number | null }> };
+type PlatformInfo = { platform: string; displayName: string; state: string; explanation: string };
+type CreatorMedia = { id: string; platform: string; title?: string | null; caption?: string | null; metrics: Record<string, { value: number | null; available: boolean }> };
 const MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const MULTIPART_THRESHOLD_BYTES = 32 * 1024 * 1024;
 const TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'];
@@ -59,6 +61,13 @@ export default function App() {
   const [aiConsent, setAiConsent] = useState(false);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [history, setHistory] = useState<Analysis[]>([]);
+  const [platforms, setPlatforms] = useState<PlatformInfo[]>([]);
+  const [creatorMedia, setCreatorMedia] = useState<CreatorMedia[]>([]);
+  const [mfaChallengeToken, setMfaChallengeToken] = useState('');
+  const [mfaSetupToken, setMfaSetupToken] = useState('');
+  const [mfaSecret, setMfaSecret] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaRecoveryCode, setMfaRecoveryCode] = useState('');
   const [draftId, setDraftId] = useState('');
   const [publishedVideoId, setPublishedVideoId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -77,6 +86,22 @@ export default function App() {
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (!session?.accessToken || !workspaceId) { setPlatforms([]); setCreatorMedia([]); return; }
+    let active = true;
+    void Promise.all([
+      request<PlatformInfo[]>(`/platforms/workspaces/${workspaceId}`, session.accessToken),
+      request<{ items: CreatorMedia[] }>(`/platforms/workspaces/${workspaceId}/media?limit=8`, session.accessToken),
+    ]).then(([platformResult, mediaResult]) => {
+      if (!active) return;
+      setPlatforms(platformResult);
+      setCreatorMedia(mediaResult.items || []);
+    }).catch(error => {
+      if (active) setMessage(error instanceof Error ? error.message : 'Could not load connected platform data.');
+    });
+    return () => { active = false; };
+  }, [session?.accessToken, workspaceId]);
 
   const refreshAnalysis = useCallback(async (id: string, token = session?.accessToken, workspace = workspaceId) => {
     if (!token || !workspace) return;
@@ -102,31 +127,62 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [analysis?.id, analysis?.status, refreshAnalysis, session?.accessToken]);
 
+  async function finishSession(payload: any) {
+    const next: Session = { accessToken: payload.accessToken, user: payload.user, workspaces: payload.workspaces || [] };
+    if (!next.accessToken || !next.workspaces.length) throw new Error('The API did not return an authenticated workspace session.');
+    setSession(next);
+    setWorkspaceId(next.workspaces[0].id);
+    await chrome.storage.session.set({ hookdSession: next, hookdWorkspaceId: next.workspaces[0].id });
+    setPassword('');
+    setMfaChallengeToken(''); setMfaSetupToken(''); setMfaSecret(''); setMfaCode(''); setMfaRecoveryCode('');
+    setMessage(`Signed in as ${next.user.email}. Choose the workspace for this analysis.`);
+  }
+
   async function signIn(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     try {
-      const result = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+      const payload = await request<any>('/auth/login', '', {
+        method: 'POST', body: JSON.stringify({ email, password }),
       });
-      const payload = await result.json().catch(() => ({}));
-      if (!result.ok) throw new Error(payload.message || 'Sign in failed.');
-      const next: Session = { accessToken: payload.accessToken, user: payload.user, workspaces: payload.workspaces || [] };
-      if (!next.workspaces.length) throw new Error('Your account has no active workspace.');
-      setSession(next);
-      setWorkspaceId(next.workspaces[0].id);
-      await chrome.storage.session.set({ hookdSession: next, hookdWorkspaceId: next.workspaces[0].id });
-      setPassword('');
-      setMessage(`Signed in as ${next.user.email}. Choose the workspace for this analysis.`);
+      if (payload.mfaRequired) {
+        setMfaChallengeToken(payload.mfaChallengeToken || '');
+        setMessage('Enter your authenticator code to continue.');
+        return;
+      }
+      if (payload.mfaSetupRequired) {
+        setMfaSetupToken(payload.mfaSetupToken || '');
+        const setup = await request<any>('/auth/mfa/setup-required', '', {
+          method: 'POST', body: JSON.stringify({ setupToken: payload.mfaSetupToken }),
+        });
+        setMfaSecret(setup.secret || '');
+        setMessage('Set up an authenticator app, then verify the code.');
+        return;
+      }
+      await finishSession(payload);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Sign in failed.');
     } finally { setBusy(false); }
   }
 
+  async function verifyMfa(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const payload = mfaChallengeToken
+        ? await request<any>('/auth/mfa/verify', '', { method: 'POST', body: JSON.stringify({
+            challengeToken: mfaChallengeToken, ...(mfaCode ? { code: mfaCode } : { recoveryCode: mfaRecoveryCode }),
+          }) })
+        : await request<any>('/auth/mfa/confirm-required', '', { method: 'POST', body: JSON.stringify({ setupToken: mfaSetupToken, code: mfaCode }) });
+      await finishSession(payload);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'MFA verification failed.');
+    } finally { setBusy(false); }
+  }
+
   async function signOut() {
     await chrome.storage.session.clear();
-    setSession(null); setWorkspaceId(''); setAnalysis(null); setFile(null);
+    setSession(null); setWorkspaceId(''); setAnalysis(null); setFile(null); setPlatforms([]); setCreatorMedia([]);
     setConsent(false); setAiConsent(false);
     setMessage('Signed out. Your extension session token was cleared.');
   }
@@ -232,12 +288,18 @@ export default function App() {
       <p style={{ color: '#64a8ff', fontWeight: 700, letterSpacing: 2, margin: 0 }}>HOOKD</p>
       <h1 style={{ fontSize: 21, margin: '7px 0' }}>Upload Intelligence</h1>
       <p style={{ color: '#a8b6cc', fontSize: 12, lineHeight: 1.5 }}>Creator-authorized video analysis. Nothing is published or changed in YouTube Studio.</p>
-      {!session ? <form onSubmit={signIn}>
+      {!session ? (mfaChallengeToken || mfaSetupToken ? <form onSubmit={verifyMfa}>
+        <strong style={{ fontSize: 13 }}>{mfaSetupToken ? 'Secure your account with MFA' : 'Verify your identity'}</strong>
+        {mfaSecret && <p style={{ color: '#a8b6cc', fontSize: 11 }}>Add this setup key to your authenticator app: <b>{mfaSecret}</b></p>}
+        <label style={{ display: 'block', marginTop: 12, fontSize: 12 }}>Authenticator code<input required={!mfaRecoveryCode} inputMode="numeric" autoComplete="one-time-code" value={mfaCode} onChange={e => setMfaCode(e.target.value)} maxLength={6} style={inputStyle} /></label>
+        {mfaChallengeToken && <label style={{ display: 'block', marginTop: 10, fontSize: 12 }}>Or use a recovery code<input value={mfaRecoveryCode} onChange={e => setMfaRecoveryCode(e.target.value)} style={inputStyle} /></label>}
+        <button disabled={busy || (mfaChallengeToken ? !mfaCode && !mfaRecoveryCode : mfaCode.length !== 6)} style={buttonStyle}>{busy ? 'Verifying…' : 'Verify and continue'}</button>
+      </form> : <form onSubmit={signIn}>
         <label style={{ display: 'block', marginTop: 12, fontSize: 12 }}>Hookd email<input required type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} style={inputStyle} /></label>
         <label style={{ display: 'block', marginTop: 10, fontSize: 12 }}>Password<input required type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} style={inputStyle} /></label>
         <button disabled={busy} style={buttonStyle}>{busy ? 'Signing in…' : 'Sign in to Hookd'}</button>
         <p style={{ color: '#7f91aa', fontSize: 11 }}>API: {API_BASE}. Configure HOOKD_API_ORIGIN when building the extension. Access token is held in browser session storage and cleared on sign-out or browser-session end.</p>
-      </form> : <>
+      </form>) : <>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
           <span style={{ fontSize: 11, color: '#a8b6cc' }}>{session.user.email}</span>
           <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
@@ -247,6 +309,19 @@ export default function App() {
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
+        <section style={{ marginTop: 12, padding: 10, border: '1px solid #34445f', borderRadius: 8 }}>
+          <strong style={{ fontSize: 12 }}>Connected platforms</strong>
+          {platforms.map(platform => <p key={platform.platform} style={{ margin: '7px 0', fontSize: 11, color: '#c6d3e8' }}>{platform.displayName}: <b style={{ color: '#8dbdff' }}>{platform.state.replaceAll('_', ' ')}</b></p>)}
+          <strong style={{ display: 'block', marginTop: 10, fontSize: 12 }}>Recent creator media</strong>
+          {creatorMedia.slice(0, 4).map(item => <div key={item.id} style={{ marginTop: 7, paddingTop: 7, borderTop: '1px solid #26354c' }}>
+            <b style={{ display: 'block', fontSize: 11 }}>{item.title || item.caption || 'Untitled media'}</b>
+            <small style={{ color: '#8dbdff' }}>{item.platform}</small>
+            <p style={{ margin: '4px 0 0', color: '#a8b6cc', fontSize: 10 }}>
+              {['VIEWS', 'LIKES', 'COMMENTS'].map(key => key.toLowerCase() + ': ' + (item.metrics[key]?.available ? String(item.metrics[key].value) : 'Unavailable')).join(' · ')}
+            </p>
+          </div>)}
+          {!creatorMedia.length && <p style={{ color: '#7f91aa', fontSize: 10 }}>No synced media yet. Connect and sync accounts in the Hookd dashboard.</p>}
+        </section>
         <section style={{ marginTop: 12, padding: 10, border: '1px solid #34445f', borderRadius: 8 }}>
           <strong style={{ fontSize: 12 }}>Recent analyses</strong>
           {history.slice(0, 8).map(item => <button key={item.id} onClick={() => { setAnalysis(null); setDraftId(''); void refreshAnalysis(item.id); }} style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 7, padding: 7, background: '#111d30', border: 0, borderRadius: 5, color: '#dce8fa', cursor: 'pointer', fontSize: 11 }}>{item.title} · {item.status}</button>)}

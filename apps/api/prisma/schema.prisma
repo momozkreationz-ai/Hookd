@@ -44,6 +44,8 @@ model User {
   sentInvitations WorkspaceInvitation[] @relation("InvitationSender")
   youtubeOAuthStates YouTubeOAuthState[]
   youtubeCredentials YouTubeCredential[]
+  platformOAuthStates PlatformOAuthState[]
+  platformAccounts PlatformAccount[]
   uploadAnalyses UploadAnalysis[]
   uploadFindingFeedback UploadAnalysisFindingFeedback[]
   creatorResearchRecords CreatorResearchRecord[]
@@ -96,6 +98,8 @@ model Workspace {
   youtubeCredentials YouTubeCredential[]
   youtubeChannels YouTubeChannel[]
   youtubeSyncRuns YouTubeSyncRun[]
+  platformOAuthStates PlatformOAuthState[]
+  platformAccounts PlatformAccount[]
   uploadAnalyses UploadAnalysis[]
   uploadFindingFeedback UploadAnalysisFindingFeedback[]
   creatorResearchRecords CreatorResearchRecord[]
@@ -153,6 +157,12 @@ model AuditLog {
   @@index([actorUserId, createdAt])
   @@map("audit_logs")
 }
+enum CreatorPlatform {
+  YOUTUBE
+  TIKTOK
+  INSTAGRAM
+}
+
 enum YouTubeSyncStatus {
   PENDING
   RUNNING
@@ -288,6 +298,89 @@ model YouTubeSyncRun {
   @@map("youtube_sync_runs")
 }
 
+
+
+model PlatformOAuthState {
+  id          String          @id @default(uuid()) @db.Uuid
+  stateHash   String          @unique @map("state_hash") @db.VarChar(64)
+  platform    CreatorPlatform
+  userId      String          @map("user_id") @db.Uuid
+  workspaceId String          @map("workspace_id") @db.Uuid
+  redirectUri String?         @map("redirect_uri") @db.Text
+  codeVerifierEncrypted String? @map("code_verifier_encrypted") @db.Text
+  expiresAt   DateTime        @map("expires_at") @db.Timestamptz(6)
+  consumedAt  DateTime?       @map("consumed_at") @db.Timestamptz(6)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+  @@index([workspaceId, platform, createdAt])
+  @@map("platform_oauth_states")
+}
+
+model PlatformAccount {
+  id                    String          @id @default(uuid()) @db.Uuid
+  workspaceId           String          @map("workspace_id") @db.Uuid
+  connectedByUserId     String          @map("connected_by_user_id") @db.Uuid
+  platform              CreatorPlatform
+  externalAccountId     String          @map("external_account_id") @db.VarChar(160)
+  displayName           String?         @map("display_name") @db.VarChar(255)
+  username              String?         @db.VarChar(255)
+  profileImageUrl       String?         @map("profile_image_url") @db.Text
+  accessTokenEncrypted  String          @map("access_token_encrypted") @db.Text
+  refreshTokenEncrypted String?         @map("refresh_token_encrypted") @db.Text
+  accessTokenExpiresAt  DateTime?       @map("access_token_expires_at") @db.Timestamptz(6)
+  refreshTokenExpiresAt DateTime?       @map("refresh_token_expires_at") @db.Timestamptz(6)
+  scopes                String[]        @default([])
+  metadata              Json            @default("{}")
+  revokedAt             DateTime?       @map("revoked_at") @db.Timestamptz(6)
+  lastSyncedAt          DateTime?       @map("last_synced_at") @db.Timestamptz(6)
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace             Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connectedBy           User            @relation(fields: [connectedByUserId], references: [id], onDelete: Cascade)
+  media                 PlatformMediaItem[]
+  @@unique([workspaceId, platform, externalAccountId])
+  @@index([workspaceId, platform, revokedAt])
+  @@index([connectedByUserId, createdAt])
+  @@map("platform_accounts")
+}
+
+model PlatformMediaItem {
+  id                String          @id @default(uuid()) @db.Uuid
+  accountId         String          @map("account_id") @db.Uuid
+  externalMediaId   String          @map("external_media_id") @db.VarChar(180)
+  title             String?         @db.Text
+  caption           String?         @db.Text
+  mediaType         String?         @map("media_type") @db.VarChar(80)
+  permalink         String?         @db.Text
+  thumbnailUrl      String?         @map("thumbnail_url") @db.Text
+  publishedAt       DateTime?       @map("published_at") @db.Timestamptz(6)
+  sourceUpdatedAt   DateTime?       @map("source_updated_at") @db.Timestamptz(6)
+  metadata          Json            @default("{}")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  account           PlatformAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  snapshots         PlatformMetricSnapshot[]
+  @@unique([accountId, externalMediaId])
+  @@index([accountId, publishedAt])
+  @@map("platform_media_items")
+}
+
+model PlatformMetricSnapshot {
+  id              String           @id @default(uuid()) @db.Uuid
+  mediaItemId     String           @map("media_item_id") @db.Uuid
+  capturedAt      DateTime         @default(now()) @map("captured_at") @db.Timestamptz(6)
+  source           CreatorPlatform
+  sourceVersion    String?          @map("source_version") @db.VarChar(80)
+  metrics          Json
+  availableMetrics String[]         @default([]) @map("available_metrics")
+  missingMetrics   String[]         @default([]) @map("missing_metrics")
+  confidence       String?          @db.VarChar(24)
+  mediaItem        PlatformMediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+  @@index([mediaItemId, capturedAt])
+  @@map("platform_metric_snapshots")
+}
 
 enum UploadAnalysisStatus {
   DRAFT
