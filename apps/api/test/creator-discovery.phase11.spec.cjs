@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const { CreatorDiscoveryService } = require('../dist/intelligence/creator-discovery.service');
 
 function createService() {
+  const queries = {};
   const prisma = {
     workspaceMembership: { findUnique: async () => ({ role: 'OWNER', workspace: { status: 'ACTIVE' } }) },
-    youTubeChannel: { findFirst: async () => null },
+    youTubeChannel: { findFirst: async args => { queries.channel = args; return null; } },
     creatorResearchRecord: { create: async () => ({ id: 'research-1' }) },
   };
   const billing = {
@@ -13,7 +14,7 @@ function createService() {
     assertUsageLimit: async () => ({ allowed: true }),
     recordUsage: async () => ({ recorded: true }),
   };
-  return new CreatorDiscoveryService(prisma, billing);
+  return { service: new CreatorDiscoveryService(prisma, billing), queries };
 }
 
 test('first-time creator discovery works without a connected channel and without paid embeddings', async () => {
@@ -23,7 +24,7 @@ test('first-time creator discovery works without a connected channel and without
   process.env.OPENAI_API_KEY = 'test-key';
   global.fetch = async () => { providerCalls += 1; throw new Error('unexpected provider call'); };
   try {
-    const service = createService();
+    const { service, queries } = createService();
     const result = await service.ideas('user-1', 'workspace-1', {
       idea: 'Photography tutorials for small businesses',
       intendedAudience: 'small business owners',
@@ -34,6 +35,7 @@ test('first-time creator discovery works without a connected channel and without
     assert.equal(result.creatorStrategy.evidenceCoverage.connectedChannelAvailable, false);
     assert.equal(result.creatorStrategy.evidenceCoverage.externalMarketDemandMeasured, false);
     assert.equal(result.researchCoverage.indexedVideos, 0);
+    assert.deepEqual(queries.channel.where, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
   } finally {
     global.fetch = originalFetch;
     if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
@@ -58,7 +60,7 @@ test('semantic embeddings are called only when explicitly requested', async () =
     };
   };
   try {
-    const service = createService();
+    const { service } = createService();
     const result = await service.ideas('user-1', 'workspace-1', {
       idea: 'Photography tutorials for small businesses',
       useSemanticEmbeddings: true,

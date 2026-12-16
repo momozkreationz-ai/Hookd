@@ -37,6 +37,7 @@ The engine should help a creator decide:
 
 - Added a reusable deterministic strategy builder that returns creator stage, positioning hypothesis, evidence-labelled pillars, a four-week starter plan, and validation steps.
 - First-time creator strategy works without a connected YouTube channel.
+- Intelligence, niche-discovery, and public-comparison paths exclude revoked YouTube connections from workspace-owned channel evidence.
 - Semantic embedding calls now require explicit request opt-in. Normal web/mobile/extension requests use the deterministic fallback and do not invoke a paid embedding provider.
 - Added a creator strategy surface to the Chrome extension using the same workspace API used by web and mobile.
 - Added API tests for first-time creators, evidence labels, content plan shape, and embedding opt-in behavior.
