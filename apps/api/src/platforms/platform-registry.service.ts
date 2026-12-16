@@ -22,8 +22,9 @@ export class PlatformRegistryService {
       this.prisma.platformAccount.findFirst({ where: { workspaceId, platform: 'INSTAGRAM', revokedAt: null }, select: { id: true } }),
     ]);
     const youtubeConnected = Boolean(youtube && !youtube.revokedAt);
+    const grantedYoutubeScopes = youtube?.scopes ?? [];
     const youtubeAudienceAuthorized = Boolean(
-      youtubeConnected && youtube!.scopes.includes(YOUTUBE_ANALYTICS_SCOPE) && youtube!.scopes.includes(YOUTUBE_READ_SCOPE),
+      youtubeConnected && grantedYoutubeScopes.includes(YOUTUBE_ANALYTICS_SCOPE) && grantedYoutubeScopes.includes(YOUTUBE_READ_SCOPE),
     );
     const tiktokConnected = Boolean(tiktok);
     const instagramConnected = Boolean(instagram);

@@ -14,7 +14,7 @@ This document separates functionality implemented in this milestone from capabil
 - Web and Flutter Growth views with explicit loading, disconnected, permission-required, no-data, and unavailable messaging.
 - Per-platform metrics remain separate. No incompatible cross-platform totals or inferred earnings are calculated.
 - Workspace membership checks on new growth, audience, and earnings endpoints. Read-only workspace members may view reports but cannot manage provider connections.
-- Active media/growth reads exclude records belonging to revoked provider connections.
+- Growth summaries use active provider connections only. Existing workspace media/video endpoints preserve synced historical records after disconnect until the product's permanent-deletion path is used; they do not silently erase Phase 9 history.
 - Platform capability reporting distinguishes supported, permission-required, unavailable, and not-applicable capabilities for connected integrations.
 - Provider access tokens remain encrypted server-side. Live audience and earnings report payloads are not persisted.
 
@@ -32,7 +32,7 @@ References:
 - YouTube audience values are aggregated provider reports. YouTube may suppress demographic/geographic rows; absent rows are not interpreted as zero.
 - Estimated revenue is not a finalized payout. Confirmed payout and per-video earnings are not provided by this report.
 - Publishing cadence is based on locally synced records only. Partial or stale provider syncs can undercount activity; do not interpret the displayed count as a complete account-wide posting history.
-- Disconnect revokes provider access. Stored historical channel/video records are retained in the workspace database; active Growth and media reads exclude revoked connections. This milestone does not claim permanent erasure of those historical records. A dedicated user-controlled data deletion and retention policy remains required before making such a claim.
+- Disconnect revokes provider access. Stored historical channel/video/media records remain available as historical workspace data until permanent deletion; Growth comparisons are limited to currently active connections. This milestone does not claim permanent erasure. A dedicated user-controlled data deletion and retention policy remains required before making such a claim.
 - No scraping, private endpoints, individual viewer inference, paid infrastructure, schema migration, billing activation, or production deployment is included.
 
 ## Explicitly deferred — not acceptance criteria for this delivery
@@ -49,7 +49,7 @@ References:
 
 - Existing records and database migrations remain unchanged.
 - New endpoints enforce active workspace membership and validate supported reporting windows/currencies.
-- Revoked YouTube/TikTok/Instagram connections do not contribute to active Growth or media responses.
+- Revoked YouTube/TikTok/Instagram connections do not contribute to active Growth summaries; previously synced media remains available as historical workspace data, preserving Phase 9 behavior.
 - Provider scopes are checked before calls; no monetary permission is silently requested.
 - Successful provider response parsing and key unavailable/permission states have automated API tests.
 - Web, extension, mobile, repository, security, and deployment workflows pass on the final PR head.

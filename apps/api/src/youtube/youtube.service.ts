@@ -365,7 +365,7 @@ export class YouTubeService {
 
   async listVideos(userId: string, workspaceId: string, limit = 50) {
     await this.membership(userId, workspaceId);
-    const channel = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId, credential: { revokedAt: null } }, orderBy: { lastSyncedAt: 'desc' } });
+    const channel = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });
     if (!channel) throw new NotFoundException('Connect and sync a YouTube channel first');
     const videos = await this.prisma.youTubeVideo.findMany({ where: { channelId: channel.id }, orderBy: { publishedAt: 'desc' }, take: Math.min(Math.max(limit, 1), 100) });
     return videos.map(v => ({ ...v, id: v.id, publishedAt: v.publishedAt?.toISOString() ?? null }));

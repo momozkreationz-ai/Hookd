@@ -23,7 +23,7 @@ export class PlatformAnalyticsService {
     const includeOther = !options.platform || options.platform === 'TIKTOK' || options.platform === 'INSTAGRAM';
     const [platformRows, youtubeRows, platformCount, youtubeCount] = await Promise.all([
       includeOther ? this.prisma.platformMediaItem.findMany({
-        where: { account: { workspaceId, revokedAt: null, ...(options.platform ? { platform: options.platform } : {}) } },
+        where: { account: { workspaceId, ...(options.platform ? { platform: options.platform } : {}) } },
         include: {
           account: { select: { id: true, platform: true, externalAccountId: true, username: true, displayName: true } },
           snapshots: { orderBy: { capturedAt: 'desc' }, take: 1 },
@@ -33,7 +33,7 @@ export class PlatformAnalyticsService {
         skip: 0,
       }) : Promise.resolve([]),
       includeYoutube ? this.prisma.youTubeVideo.findMany({
-        where: { channel: { workspaceId, credential: { revokedAt: null } } },
+        where: { channel: { workspaceId } },
         include: {
           channel: { select: { platformId: true, title: true } },
           snapshots: { orderBy: { capturedAt: 'desc' }, take: 1 },
@@ -43,9 +43,9 @@ export class PlatformAnalyticsService {
         skip: 0,
       }) : Promise.resolve([]),
       includeOther ? this.prisma.platformMediaItem.count({
-        where: { account: { workspaceId, revokedAt: null, ...(options.platform ? { platform: options.platform } : {}) } },
+        where: { account: { workspaceId, ...(options.platform ? { platform: options.platform } : {}) } },
       }) : Promise.resolve(0),
-      includeYoutube ? this.prisma.youTubeVideo.count({ where: { channel: { workspaceId, credential: { revokedAt: null } } } }) : Promise.resolve(0),
+      includeYoutube ? this.prisma.youTubeVideo.count({ where: { channel: { workspaceId } } }) : Promise.resolve(0),
     ]);
 
     const normalizedOther = platformRows.map((row) => {
