@@ -4,13 +4,16 @@ const { PlatformAnalyticsService } = require('../dist/platforms/platform-analyti
 
 const date = value => new Date(value);
 function fixture({ membership = { role: 'OWNER', workspace: { status: 'ACTIVE' } }, channels = [], accounts = [], otherPublishedMedia = [], youtubePublishedMedia = [] } = {}) {
-  return new PlatformAnalyticsService({
+  const queries = {};
+  const service = new PlatformAnalyticsService({
     workspaceMembership: { findUnique: async () => membership },
-    youTubeChannel: { findMany: async () => channels },
+    youTubeChannel: { findMany: async args => { queries.channels = args; return channels; } },
     platformAccount: { findMany: async () => accounts },
     platformMediaItem: { findMany: async () => otherPublishedMedia, count: async () => 0 },
-    youTubeVideo: { findMany: async () => youtubePublishedMedia, count: async () => 0 },
+    youTubeVideo: { findMany: async args => { queries.youtubeVideos = args; return youtubePublishedMedia; }, count: async () => 0 },
   });
+  service.queries = queries;
+  return service;
 }
 
 test('growth summary calculates changes only from a baseline and a newer in-window snapshot', async () => {
@@ -82,5 +85,13 @@ test('growth summary reports publishing cadence from source publication dates pe
     ['YOUTUBE', 1], ['TIKTOK', 2], ['INSTAGRAM', 1],
   ]);
   assert.equal(result.publishingCadence[0].averagePerWeek, 1);
-  assert.ok(result.publishingCadence.every(row => row.status === 'SOURCE_PUBLICATION_DATES'));
+  assert.ok(result.publishingCadence.every(row => row.status === 'OBSERVED_SOURCE_RECORDS' && row.coverage === 'SYNCED_MEDIA_RECORDS_ONLY'));
+});
+
+
+test('growth summary excludes YouTube records after the workspace connection is revoked', async () => {
+  const service = fixture();
+  await service.growthSummary('user-1', 'workspace-1', 30);
+  assert.deepEqual(service.queries.channels.where, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
+  assert.deepEqual(service.queries.youtubeVideos.where.channel, { workspaceId: 'workspace-1', credential: { revokedAt: null } });
 });
