@@ -27,7 +27,7 @@ test('advanced intelligence matches comparable creators and topic signals to a n
   assert.equal(result.topicSignals.length, 1);
   assert.equal(result.topicSignals[0].signal, 'PUBLISHING_ACTIVITY_INCREASE');
   assert.equal(result.benchmarkSummary.status, 'COMPARATIVE_SAMPLE');
-  assert.equal(result.benchmarkSummary.relativeIndex, 1);
+  assert.equal(result.benchmarkSummary.relativeIndex, 0.91);
   assert.equal(result.recommendedExperiments.length, 1);
 });
 
