@@ -63,6 +63,12 @@ export default function App() {
   const [history, setHistory] = useState<Analysis[]>([]);
   const [platforms, setPlatforms] = useState<PlatformInfo[]>([]);
   const [creatorMedia, setCreatorMedia] = useState<CreatorMedia[]>([]);
+  const [creatorIdea, setCreatorIdea] = useState('');
+  const [creatorInterests, setCreatorInterests] = useState('');
+  const [creatorSkills, setCreatorSkills] = useState('');
+  const [creatorAudience, setCreatorAudience] = useState('');
+  const [creatorGoals, setCreatorGoals] = useState('');
+  const [creatorStrategy, setCreatorStrategy] = useState<any>(null);
   const [mfaChallengeToken, setMfaChallengeToken] = useState('');
   const [mfaSetupToken, setMfaSetupToken] = useState('');
   const [mfaSecret, setMfaSecret] = useState('');
@@ -183,8 +189,31 @@ export default function App() {
   async function signOut() {
     await chrome.storage.session.clear();
     setSession(null); setWorkspaceId(''); setAnalysis(null); setFile(null); setPlatforms([]); setCreatorMedia([]);
+    setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null);
     setConsent(false); setAiConsent(false);
     setMessage('Signed out. Your extension session token was cleared.');
+  }
+
+  async function runCreatorDiscovery() {
+    if (!session || !workspaceId || creatorIdea.trim().length < 8 || busy) return;
+    setBusy(true);
+    setCreatorStrategy(null);
+    try {
+      const result = await request<any>(`/intelligence/workspaces/${workspaceId}/discovery/ideas`, session.accessToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          idea: creatorIdea.trim(),
+          interests: creatorInterests.trim() || creatorIdea.trim(),
+          skills: creatorSkills.trim(),
+          intendedAudience: creatorAudience.trim(),
+          goals: creatorGoals.trim() || 'Build a sustainable creator channel',
+        }),
+      });
+      setCreatorStrategy(result.creatorStrategy ?? null);
+      setMessage('Creator strategy generated from your brief and any available workspace evidence.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Creator research could not be completed.');
+    } finally { setBusy(false); }
   }
 
   async function startAnalysis() {
@@ -305,7 +334,7 @@ export default function App() {
           <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
         </div>
         <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Workspace
-          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setAnalysis(null); setDraftId(''); }} style={inputStyle}>
+          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setAnalysis(null); setDraftId(''); setCreatorStrategy(null); }} style={inputStyle}>
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
@@ -321,6 +350,25 @@ export default function App() {
             </p>
           </div>)}
           {!creatorMedia.length && <p style={{ color: '#7f91aa', fontSize: 10 }}>No synced media yet. Connect and sync accounts in the Hookd dashboard.</p>}
+        </section>
+        <section style={{ marginTop: 12, padding: 10, border: '1px solid #34445f', borderRadius: 8 }}>
+          <strong style={{ fontSize: 12 }}>Creator strategy</strong>
+          <p style={{ color: '#a8b6cc', fontSize: 10, lineHeight: 1.45 }}>Explore a niche and build a starter content plan. A connected channel is optional; without one, results are clearly labelled as profile hypotheses.</p>
+          <textarea value={creatorIdea} onChange={e => setCreatorIdea(e.target.value)} maxLength={1200} rows={3} placeholder="Describe your interests, skills, content idea or intended audience…" style={inputStyle} />
+          <input value={creatorInterests} onChange={e => setCreatorInterests(e.target.value)} maxLength={800} placeholder="Interests" style={inputStyle} />
+          <input value={creatorSkills} onChange={e => setCreatorSkills(e.target.value)} maxLength={800} placeholder="Skills or experience" style={inputStyle} />
+          <input value={creatorAudience} onChange={e => setCreatorAudience(e.target.value)} maxLength={800} placeholder="Intended audience" style={inputStyle} />
+          <input value={creatorGoals} onChange={e => setCreatorGoals(e.target.value)} maxLength={500} placeholder="Creator goals" style={inputStyle} />
+          <button disabled={busy || creatorIdea.trim().length < 8} onClick={() => void runCreatorDiscovery()} style={buttonStyle}>Build creator strategy</button>
+          {creatorStrategy && <>
+            <p style={{ color: '#8dbdff', fontSize: 11 }}>Stage: {creatorStrategy.stage?.replaceAll('_', ' ') || 'CREATOR'}</p>
+            <p style={{ color: '#c6d3e8', fontSize: 11 }}>{creatorStrategy.positioningHypothesis?.statement || 'Strategy positioning is being refined.'}</p>
+            {(creatorStrategy.contentPillars || []).slice(0, 4).map((pillar: any) => <div key={pillar.name} style={{ borderTop: '1px solid #26354c', paddingTop: 7, marginTop: 7 }}>
+              <b style={{ fontSize: 11 }}>{pillar.name}</b>
+              <p style={{ color: '#91a4bf', fontSize: 10, margin: '4px 0' }}>Evidence: {pillar.evidence?.status || 'HYPOTHESIS'} · {pillar.evidence?.matchingVideos ?? 0} matching videos</p>
+            </div>)}
+            <p style={{ color: '#91a4bf', fontSize: 10 }}>Four-week starter plan · {creatorStrategy.fourWeekStarterPlan?.suggestedCadence?.postsPerWeek ?? 2} suggested posts/week. This is an experiment, not a performance forecast.</p>
+          </>}
         </section>
         <section style={{ marginTop: 12, padding: 10, border: '1px solid #34445f', borderRadius: 8 }}>
           <strong style={{ fontSize: 12 }}>Recent analyses</strong>

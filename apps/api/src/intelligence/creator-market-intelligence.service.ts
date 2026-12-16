@@ -118,7 +118,7 @@ export class CreatorMarketIntelligenceService {
     });
     const payload = latest?.result as { candidates?: PublicChannel[] } | undefined;
     const competitorIds = (payload?.candidates ?? []).map(c => c.channelId).filter(Boolean).slice(0, 10);
-    const own = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });
+    const own = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId, credential: { revokedAt: null } }, orderBy: { lastSyncedAt: 'desc' } });
     const channelIds = [...new Set([...(own ? [own.platformId] : []), ...competitorIds])];
     if (!channelIds.length) return { windowDays, cohortSize: 0, benchmarks: [], coverage: 'insufficient_data', collectedAt: new Date().toISOString() };
 
@@ -144,7 +144,7 @@ export class CreatorMarketIntelligenceService {
       const velocity = videos.map(v => v.publishedAt ? v.views / Math.max(1, (now - new Date(v.publishedAt).getTime()) / day) : 0).filter(v => v > 0).sort((a,b)=>a-b);
       const engagement = videos.map(v => v.views > 0 && v.likes !== null && v.comments !== null ? (v.likes + v.comments) / v.views : null).filter((v): v is number => v !== null).sort((a,b)=>a-b);
       const median = (values:number[]) => values.length ? values[Math.floor(values.length/2)] ?? 0 : 0;
-      const known = await this.prisma.youTubeChannel.findFirst({ where: { platformId: channelId, workspaceId }, select: { title: true, subscriberCount: true } });
+      const known = await this.prisma.youTubeChannel.findFirst({ where: { platformId: channelId, workspaceId, credential: { revokedAt: null } }, select: { title: true, subscriberCount: true } });
       const candidate = (payload?.candidates ?? []).find(c => c.channelId === channelId);
       channelRows.push({
         channelId, title: known?.title ?? candidate?.title ?? videos[0]?.title ?? 'Public channel',
@@ -179,7 +179,7 @@ export class CreatorMarketIntelligenceService {
       where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } }, orderBy: { collectedAt: 'desc' },
     });
     const stored = latest?.result as { candidates?: PublicChannel[] } | undefined;
-    const own = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });
+    const own = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId, credential: { revokedAt: null } }, orderBy: { lastSyncedAt: 'desc' } });
     const channels = [...new Set([...(own ? [own.platformId] : []), ...(stored?.candidates ?? []).slice(0, 5).map(c=>c.channelId)])];
     if (!channels.length) return { windowDays, cohortSize: 0, topics: [], coverage: 'insufficient_data', limitations: ['Connect a channel or discover public comparable channels first.'] };
     const youtube = this.youtube();

@@ -1,0 +1,79 @@
+export type CreatorStrategyPillar = {
+  label: string;
+  evidenceVideoCount: number;
+  evidenceStatus: string;
+};
+
+export type CreatorStrategyInput = {
+  niche: string | null;
+  subNiche: string | null;
+  intendedAudience: string | null;
+  goals: string | null;
+  preferredFormats: string[];
+  hasConnectedChannel: boolean;
+  indexedVideos: number;
+  pillars: CreatorStrategyPillar[];
+};
+
+const DEFAULT_FORMATS = ['Practical tutorial', 'Personal experience'];
+
+export function buildCreatorStrategy(input: CreatorStrategyInput) {
+  const formats = input.preferredFormats.length ? input.preferredFormats.slice(0, 3) : DEFAULT_FORMATS;
+  const fallbackTopic = input.subNiche || input.niche || 'your chosen topic';
+  const sourcePillars = input.pillars.length ? input.pillars.slice(0, 4) : [
+    { label: fallbackTopic, evidenceVideoCount: 0, evidenceStatus: 'profile_hypothesis_only' },
+  ];
+  const pillars = sourcePillars.map((pillar, index) => ({
+    name: pillar.label,
+    role: ['Core expertise', 'Practical value', 'Personal perspective', 'Community questions'][index] ?? 'Supporting theme',
+    evidence: {
+      status: pillar.evidenceStatus,
+      matchingVideos: pillar.evidenceVideoCount,
+      source: input.hasConnectedChannel ? 'connected_channel_sample_and_creator_brief' : 'creator_brief_only',
+    },
+    starterIdeas: formats.slice(0, 2).map(format => ({
+      format,
+      workingTitle: `${format}: ${pillar.label}`,
+      angle: `Help ${input.intendedAudience || 'your intended audience'} understand or solve one specific problem related to ${pillar.label}.`,
+    })),
+  }));
+  const weeks = Array.from({ length: 4 }, (_, weekIndex) => {
+    const first = pillars[(weekIndex * 2) % pillars.length]!;
+    const second = pillars[(weekIndex * 2 + 1) % pillars.length] ?? first;
+    return {
+      week: weekIndex + 1,
+      focus: ['Test audience relevance', 'Build on the clearest response', 'Explore a related angle', 'Review and refine'][weekIndex],
+      suggestedPosts: [
+        { pillar: first.name, format: formats[0] ?? DEFAULT_FORMATS[0], idea: `A clear beginner-friendly explanation of ${first.name}` },
+        { pillar: second.name, format: formats[1] ?? formats[0] ?? DEFAULT_FORMATS[1], idea: `A practical example or personal lesson about ${second.name}` },
+      ],
+    };
+  });
+  return {
+    stage: input.hasConnectedChannel ? 'EXISTING_CREATOR' : 'STARTING_CREATOR',
+    positioningHypothesis: {
+      statement: `Create ${fallbackTopic} content for ${input.intendedAudience || 'a clearly defined audience'} with useful, repeatable value.`,
+      intendedAudience: input.intendedAudience,
+      goal: input.goals,
+      status: 'HYPOTHESIS_TO_VALIDATE',
+    },
+    contentPillars: pillars,
+    fourWeekStarterPlan: {
+      suggestedCadence: { postsPerWeek: 2, basis: 'STARTER_EXPERIMENT_NOT_PERFORMANCE_PREDICTION' },
+      weeks,
+    },
+    validationSteps: [
+      'Review public search results and comparable creators before committing to this positioning.',
+      'Publish a small set of varied topics and formats, then compare first-party performance after enough time has elapsed.',
+      'Use audience questions and direct feedback to refine the intended audience and content pillars.',
+      'Treat missing channel evidence as unknown, not as proof that a topic has no audience or competition.',
+    ],
+    evidenceCoverage: {
+      creatorBriefProvided: true,
+      connectedChannelAvailable: input.hasConnectedChannel,
+      indexedVideos: input.indexedVideos,
+      externalMarketDemandMeasured: false,
+      confidence: input.hasConnectedChannel && input.indexedVideos >= 10 ? 'PARTIAL_CHANNEL_EVIDENCE' : 'PROFILE_HYPOTHESIS_ONLY',
+    },
+  };
+}
