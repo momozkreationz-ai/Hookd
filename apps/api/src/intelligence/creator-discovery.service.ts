@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { BillingService } from '../billing/billing.service';
 import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';
 import { buildCreatorStrategy } from './creator-strategy';
+import { buildAdvancedCreatorIntelligence } from './advanced-creator-intelligence';
 
 const STOP = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','content','creator','channel','video','videos','create','creating','want','people','help']);
 
@@ -164,6 +165,25 @@ export class CreatorDiscoveryService {
       })),
     });
 
+    const marketRecords = await this.prisma.creatorResearchRecord.findMany({
+      where: { workspaceId, researchType: { in: ['COMPETITORS', 'MARKET_TRENDS', 'BENCHMARKS'] }, expiresAt: { gt: new Date() } },
+      orderBy: { collectedAt: 'desc' }, take: 30,
+      select: { id: true, researchType: true, result: true, collectedAt: true },
+    });
+    const latestByType = new Map<string, any>();
+    for (const record of marketRecords) if (!latestByType.has(record.researchType)) latestByType.set(record.researchType, record);
+    const competitorResearch = latestByType.get('COMPETITORS')?.result as { candidates?: any[] } | undefined;
+    const trendResearch = latestByType.get('MARKET_TRENDS')?.result as { topics?: any[] } | undefined;
+    const benchmarkResearch = latestByType.get('BENCHMARKS')?.result as { channelRows?: any[]; windowDays?: number } | undefined;
+    const advancedIntelligence = buildAdvancedCreatorIntelligence({
+      briefKeywords: keywords,
+      classification,
+      competitors: competitorResearch?.candidates ?? [],
+      marketTopics: trendResearch?.topics ?? [],
+      benchmarks: benchmarkResearch?.channelRows ?? [],
+      benchmarkWindowDays: benchmarkResearch?.windowDays ?? null,
+    });
+
     return {
       brief: { idea: brief.idea, intendedAudience: brief.intendedAudience ?? null,
         goals: brief.goals ?? null, preferredFormats: brief.preferredFormats ?? [] },
@@ -171,6 +191,7 @@ export class CreatorDiscoveryService {
       semanticClassification: classification,
       classificationResearchId: classificationRecord.id,
       creatorStrategy,
+      advancedIntelligence,
       suggestedContentPillars: ranked.slice(0, 5).map(item => ({
         pillar: item.keyword,
         starterIdea: `A practical beginner-friendly guide to ${item.keyword}`,

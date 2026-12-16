@@ -43,6 +43,15 @@ Security review, end-to-end validation, backups and restore tests, monitoring, d
 ### 9. Expansion
 TikTok and Instagram integrations where permitted, Flutter mobile applications, and additional intelligence capabilities.
 
+### 10. Audience and growth intelligence
+Provider capability states, authorized audience/growth reporting, and publishing activity.
+
+### 11. Shared Hookd Intelligence Engine
+One authenticated, workspace-scoped intelligence contract shared by web, extension, and mobile.
+
+### 12. Advanced creator intelligence
+Cross-reference saved public competitor research, market-topic signals, and benchmark samples against each creator brief. Return transparent comparable-creator relevance, evidence-qualified topic signals, benchmark context, evidence gaps, and testable content experiments. Preserve first-time creator support and clearly distinguish hypotheses from observed evidence.
+
 ## Phase exit requirements
 
 A phase is complete only when its documented acceptance criteria, automated tests, integration checks, security requirements, and deployment checks pass. A green unit-test workflow alone is not proof of production readiness.
