@@ -43,7 +43,7 @@ export class PlatformAnalyticsService {
         skip: 0,
       }) : Promise.resolve([]),
       includeOther ? this.prisma.platformMediaItem.count({
-        where: { account: { workspaceId, revokedAt: null, ...(options.platform ? { platform: options.platform } : {}) } },
+        where: { account: { workspaceId, ...(options.platform ? { platform: options.platform } : {}) } },
       }) : Promise.resolve(0),
       includeYoutube ? this.prisma.youTubeVideo.count({ where: { channel: { workspaceId } } }) : Promise.resolve(0),
     ]);
@@ -97,6 +97,116 @@ export class PlatformAnalyticsService {
       items,
       page: { limit, offset, returned: items.length, total: platformCount + youtubeCount, hasMore: offset + items.length < platformCount + youtubeCount },
       metricSemantics: 'Metrics are source-reported snapshots. Unavailable values are null with availability metadata; they are never treated as zero. Cross-platform totals are not calculated.',
+    };
+  }
+
+  async growthSummary(userId: string, workspaceId: string, windowDays = 30) {
+    const membership = await this.prisma.workspaceMembership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      include: { workspace: { select: { status: true } } },
+    });
+    if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
+
+    const now = new Date();
+    const windowStart = new Date(now.getTime() - windowDays * 86_400_000);
+    const [channels, accounts, otherPublishedMedia, youtubePublishedMedia] = await Promise.all([
+      this.prisma.youTubeChannel.findMany({
+        where: { workspaceId, credential: { revokedAt: null } },
+        include: { snapshots: { orderBy: { capturedAt: 'desc' }, take: 100 } },
+        orderBy: { lastSyncedAt: 'desc' },
+      }),
+      this.prisma.platformAccount.findMany({
+        where: { workspaceId, revokedAt: null },
+        select: { id: true, platform: true, displayName: true, username: true, lastSyncedAt: true, scopes: true },
+        orderBy: { platform: 'asc' },
+      }),
+      this.prisma.platformMediaItem.findMany({
+        where: {
+          account: { workspaceId, revokedAt: null },
+          publishedAt: { gte: windowStart, lte: now },
+        },
+        select: { publishedAt: true, account: { select: { platform: true } } },
+      }),
+      this.prisma.youTubeVideo.findMany({
+        where: { channel: { workspaceId, credential: { revokedAt: null } }, publishedAt: { gte: windowStart, lte: now } },
+        select: { publishedAt: true },
+      }),
+    ]);
+
+    const cadenceCounts: Record<CreatorPlatform, number> = {
+      YOUTUBE: youtubePublishedMedia.length,
+      TIKTOK: 0,
+      INSTAGRAM: 0,
+    };
+    for (const item of otherPublishedMedia) {
+      cadenceCounts[item.account.platform] += 1;
+    }
+    const publishingCadence = (Object.keys(cadenceCounts) as CreatorPlatform[]).map((platform) => ({
+      platform,
+      publishedPosts: cadenceCounts[platform],
+      windowDays,
+      averagePerWeek: Number((cadenceCounts[platform] / windowDays * 7).toFixed(2)),
+      status: 'OBSERVED_SOURCE_RECORDS',
+      coverage: 'SYNCED_MEDIA_RECORDS_ONLY',
+    }));
+
+    const youtube = channels.map((channel) => {
+      const snapshots = channel.snapshots;
+      const latest = snapshots[0];
+      const baseline = snapshots.find((snapshot) => snapshot.capturedAt <= windowStart);
+      const hasComparableWindow = Boolean(latest && baseline && latest.capturedAt > windowStart && latest.capturedAt > baseline.capturedAt);
+      const delta = (current: bigint | null | undefined, previous: bigint | null | undefined) =>
+        current === null || current === undefined || previous === null || previous === undefined
+          ? null : Number(current - previous);
+      const viewsDelta = hasComparableWindow && latest && baseline ? delta(latest.viewCount, baseline.viewCount) : null;
+      const subscribersDelta = hasComparableWindow && latest && baseline ? delta(latest.subscriberCount, baseline.subscriberCount) : null;
+      const videosDelta = hasComparableWindow && latest && baseline ? delta(latest.videoCount, baseline.videoCount) : null;
+      return {
+        platform: 'YOUTUBE' as const,
+        account: { id: channel.id, displayName: channel.title, externalAccountId: channel.platformId },
+        windowDays,
+        current: latest ? {
+          views: Number(latest.viewCount),
+          subscribers: latest.subscriberCount === null ? null : Number(latest.subscriberCount),
+          videos: Number(latest.videoCount),
+          capturedAt: latest.capturedAt.toISOString(),
+        } : null,
+        change: hasComparableWindow && baseline && latest ? {
+          views: viewsDelta,
+          subscribers: subscribersDelta,
+          videos: videosDelta,
+          baselineCapturedAt: baseline.capturedAt.toISOString(),
+          latestCapturedAt: latest.capturedAt.toISOString(),
+          status: 'COMPARABLE_SNAPSHOTS',
+        } : {
+          views: null, subscribers: null, videos: null,
+          baselineCapturedAt: null,
+          latestCapturedAt: latest?.capturedAt.toISOString() ?? null,
+          status: latest && latest.capturedAt <= windowStart ? 'STALE_SNAPSHOT' : 'INSUFFICIENT_HISTORY',
+        },
+      };
+    });
+
+    return {
+      generatedAt: now.toISOString(),
+      window: { days: windowDays, startsAt: windowStart.toISOString(), endsAt: now.toISOString() },
+      connectedAccounts: accounts.map((account) => ({
+        id: account.id, platform: account.platform, displayName: account.displayName,
+        username: account.username, lastSyncedAt: account.lastSyncedAt?.toISOString() ?? null,
+      })),
+      channelGrowth: youtube,
+      publishingCadence,
+      audienceInsights: {
+        status: 'NOT_YET_AVAILABLE',
+        message: 'Audience age and geography insights are not currently collected. Hookd will only display these when the connected platform provides them through an authorized official analytics API.',
+        demographics: null,
+      },
+      comparisonRules: 'Growth changes are reported only when a stored snapshot exists at or before the selected window start. Missing history is null, never zero. Platform-specific metrics are kept separate; no incompatible cross-platform totals are calculated.',
+      dataCoverage: {
+        youtubeChannels: channels.length,
+        connectedTikTokOrInstagramAccounts: accounts.filter((account) => account.platform !== 'YOUTUBE').length,
+        channelSnapshotsAvailable: channels.filter((channel) => channel.snapshots.length > 0).length,
+      },
     };
   }
 }

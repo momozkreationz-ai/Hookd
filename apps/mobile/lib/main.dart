@@ -50,6 +50,11 @@ class _HookdHomeState extends State<HookdHome> {
   List<dynamic> savedItems = [];
   List<dynamic> analysisHistory = [];
   Map<String, dynamic>? ideaResult;
+  Map<String, dynamic>? growthSummary;
+  Map<String, dynamic>? youtubeAudience;
+  Map<String, dynamic>? youtubeEarnings;
+  int growthWindowDays = 30;
+  String earningsCurrency = 'UGX';
 
   bool get canManageWorkspace {
     final active = workspaces.where((w) => w['id'].toString() == workspaceId).toList();
@@ -114,6 +119,17 @@ class _HookdHomeState extends State<HookdHome> {
     savedItems = await widget.api.savedItems(workspaceId!).catchError((_) => <dynamic>[]);
     analysisHistory = await widget.api.analysisHistory(workspaceId!).catchError((_) => <dynamic>[]);
     ideaResult = null;
+    await loadGrowth();
+  }
+
+  Future<void> loadGrowth() async {
+    if (workspaceId == null) return;
+    final results = await Future.wait<Map<String, dynamic>>([
+      widget.api.growthSummary(workspaceId!, growthWindowDays).catchError((_) => <String, dynamic>{'status': 'UNAVAILABLE'}),
+      widget.api.youtubeAudience(workspaceId!, growthWindowDays).catchError((_) => <String, dynamic>{'status': 'UNAVAILABLE', 'message': 'YouTube audience data could not be loaded.'}),
+      widget.api.youtubeEarnings(workspaceId!, growthWindowDays, earningsCurrency).catchError((_) => <String, dynamic>{'status': 'UNAVAILABLE', 'message': 'YouTube earnings could not be loaded.'}),
+    ]);
+    growthSummary = results[0]; youtubeAudience = results[1]; youtubeEarnings = results[2];
   }
 
   Future<void> refresh() => run(loadWorkspace);
@@ -121,7 +137,7 @@ class _HookdHomeState extends State<HookdHome> {
   Future<void> signOut() => run(() async {
     await widget.api.logout();
     workspaces = []; workspaceId = null; platforms = []; accounts = []; media = [];
-    challengeToken = null; setupToken = null; setupSecret = null; recoveryCode.clear(); code.clear(); savedItems = []; analysisHistory = []; ideaResult = null;
+    challengeToken = null; setupToken = null; setupSecret = null; recoveryCode.clear(); code.clear(); savedItems = []; analysisHistory = []; ideaResult = null; growthSummary = null; youtubeAudience = null; youtubeEarnings = null;
   });
 
   @override
@@ -200,6 +216,8 @@ class _HookdHomeState extends State<HookdHome> {
         onChanged: (value) => run(() async { workspaceId = value; await loadWorkspace(); }),
       ),
       const SizedBox(height: 18),
+      growthPanel(),
+      const SizedBox(height: 18),
       Text('Platforms', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 8),
       ...platforms.map((p) => Card(child: ListTile(
@@ -258,6 +276,67 @@ class _HookdHomeState extends State<HookdHome> {
       ...accounts.map((a) => ListTile(contentPadding: EdgeInsets.zero, title: Text(a['displayName']?.toString() ?? a['username']?.toString() ?? 'Creator account'), subtitle: Text(a['platform']?.toString() ?? ''), trailing: canManageWorkspace ? IconButton(onPressed: busy ? null : () => run(() async { await widget.api.syncAccount(workspaceId!, a['id'].toString()); await loadWorkspace(); }), icon: const Icon(Icons.sync)) : null)),
     ]),
   );
+
+
+  Widget growthPanel() {
+    final channels = growthSummary?['channelGrowth'] as List<dynamic>? ?? [];
+    final cadence = growthSummary?['publishingCadence'] as List<dynamic>? ?? [];
+    final ageAndGender = youtubeAudience?['ageAndGender'] as List<dynamic>? ?? [];
+    final countries = youtubeAudience?['viewsByCountry'] as List<dynamic>? ?? [];
+    final daily = youtubeEarnings?['daily'] as List<dynamic>? ?? [];
+    final total = youtubeEarnings?['totalEstimatedRevenue'];
+    final earningsAvailable = youtubeEarnings?['status'] == 'AVAILABLE' && total is num;
+    return Card(child: ExpansionTile(
+      initiallyExpanded: true,
+      title: const Text('Growth & estimated earnings', style: TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: const Text('Provider-backed insights for this workspace'),
+      children: [Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          DropdownButtonFormField<int>(initialValue: growthWindowDays, decoration: const InputDecoration(labelText: 'Reporting window'),
+            items: [7, 30, 90].map((days) => DropdownMenuItem(value: days, child: Text('Last $days days'))).toList(),
+            onChanged: (value) { if (value != null) run(() async { growthWindowDays = value; await loadGrowth(); }); }),
+          const SizedBox(height: 14),
+          Text('Publishing cadence', style: Theme.of(context).textTheme.titleMedium),
+          const Text("Observed posts from synced source records only; this may not include the account's complete publishing history. Platform counts are kept separate.", style: TextStyle(color: Colors.white60, fontSize: 12)),
+          if (cadence.isEmpty) const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('Publishing dates are not available for this reporting window yet.', style: TextStyle(color: Colors.white60)),
+          ) else ...cadence.map((row) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(row['platform']?.toString() ?? 'Platform'),
+            subtitle: Text('${row['publishedPosts'] ?? 0} observed posts · ${row['averagePerWeek'] ?? 0} per week on average'),
+            trailing: const Icon(Icons.calendar_month_outlined, color: Color(0xFF93C5FD)),
+          )),
+          const Divider(),
+          Text('Channel growth', style: Theme.of(context).textTheme.titleMedium),
+          if (channels.isEmpty) const Text('No comparable channel snapshots are available yet.', style: TextStyle(color: Colors.white60))
+          else ...channels.map((channel) {
+            final current = channel['current'] as Map<String, dynamic>?;
+            final change = channel['change'] as Map<String, dynamic>? ?? {};
+            final views = change['views']; final subscribers = change['subscribers'];
+            return ListTile(contentPadding: EdgeInsets.zero,
+              title: Text(channel['account']?['displayName']?.toString() ?? 'YouTube channel'),
+              subtitle: Text('Current views: ${current?['views'] ?? 'Unavailable'} · Subscribers: ${current?['subscribers'] ?? 'Unavailable'}\nWindow status: ${change['status'] ?? 'Unavailable'} · View change: ${views is num ? views : 'Unavailable'} · Subscriber change: ${subscribers is num ? subscribers : 'Unavailable'}'));
+          }),
+          const Divider(),
+          Text('Audience insights', style: Theme.of(context).textTheme.titleMedium),
+          Text(youtubeAudience?['message']?.toString() ?? 'Audience data is loading or unavailable.'),
+          ...ageAndGender.map((row) => Text('${row['ageGroup']} · ${row['gender']}: ${row['viewerPercentage']}%')),
+          ...countries.take(8).map((row) => Text('${row['countryCode']}: ${row['views']} views')),
+          const Divider(),
+          Text('Estimated earnings', style: Theme.of(context).textTheme.titleMedium),
+          DropdownButtonFormField<String>(initialValue: earningsCurrency, decoration: const InputDecoration(labelText: 'Display currency'),
+            items: const [DropdownMenuItem(value: 'UGX', child: Text('UGX · Ugandan shilling')), DropdownMenuItem(value: 'USD', child: Text('USD · US dollar')), DropdownMenuItem(value: 'EUR', child: Text('EUR · Euro')), DropdownMenuItem(value: 'GBP', child: Text('GBP · Pound sterling'))],
+            onChanged: (value) { if (value != null) run(() async { earningsCurrency = value; await loadGrowth(); }); }),
+          const SizedBox(height: 8),
+          Text(youtubeEarnings?['message']?.toString() ?? 'Earnings data is loading or unavailable.'),
+          if (earningsAvailable) Text('Estimated revenue: $earningsCurrency ${total.toStringAsFixed(2)}', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: const Color(0xFF93C5FD))),
+          ...daily.map((row) => ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text(row['date']?.toString() ?? ''), trailing: Text('$earningsCurrency ${(row['estimatedRevenue'] as num).toStringAsFixed(2)}'))),
+          const Text('Confirmed payouts are not supplied by this report. Revenue is an estimate, not a payout guarantee.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+          const SizedBox(height: 8),
+          const Text('Instagram and TikTok earnings are unavailable through the current Hookd connections. No earnings are inferred from views.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+        ]))]));
+  }
 
   Widget metric(Map<String, dynamic> item, String name) {
     final metrics = item['metrics'] as Map<String, dynamic>? ?? {};

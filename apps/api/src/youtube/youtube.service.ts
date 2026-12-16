@@ -180,6 +180,189 @@ export class YouTubeService {
       throw error;
     }
   }
+  async audienceInsights(userId: string, workspaceId: string, windowDays = 30) {
+    const membership = await this.prisma.workspaceMembership.findUnique({ where: { workspaceId_userId: { workspaceId, userId } }, include: { workspace: true } });
+    if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
+    if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
+    const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId } });
+    if (!credential || credential.revokedAt) {
+      return { platform: 'YOUTUBE', status: 'NOT_CONNECTED', message: 'Connect a YouTube channel to view owner-authorized audience analytics.', ageAndGender: null, viewsByCountry: null };
+    }
+    const grantedScopes = credential.scopes ?? [];
+    const requiredAudienceScopes = [
+      'https://www.googleapis.com/auth/yt-analytics.readonly',
+      'https://www.googleapis.com/auth/youtube.readonly',
+    ];
+    const missingAudienceScopes = requiredAudienceScopes.filter(scope => !grantedScopes.includes(scope));
+    if (missingAudienceScopes.length) {
+      return {
+        platform: 'YOUTUBE',
+        status: 'PERMISSION_REQUIRED',
+        message: 'This connection is missing one or more read-only permissions required by YouTube Analytics reports. Reconnect only if you choose to grant the missing permissions.',
+        ageAndGender: null,
+        viewsByCountry: null,
+        missingScopes: missingAudienceScopes,
+      };
+    }
+
+    const { client } = await this.authorizedClient(workspaceId);
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: client });
+    const end = new Date();
+    end.setUTCDate(end.getUTCDate() - 1);
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (windowDays - 1));
+    const date = (value: Date) => value.toISOString().slice(0, 10);
+    const startDate = date(start);
+    const endDate = date(end);
+
+    const query = async (dimensions: string, metrics: string) => {
+      const response = await analytics.reports.query({
+        ids: 'channel==MINE', startDate, endDate, dimensions, metrics, maxResults: 200,
+      });
+      const headers = (response.data.columnHeaders ?? []).map(header => header.name ?? '');
+      return (response.data.rows ?? []).map(row =>
+        Object.fromEntries(headers.map((name, index) => [name, row[index]])),
+      );
+    };
+    const safeQuery = async (dimensions: string, metrics: string) => {
+      try {
+        const rows = await query(dimensions, metrics);
+        return { status: rows.length ? 'AVAILABLE' : 'NO_DATA', rows };
+      } catch (error) {
+        const statusCode = (error as { code?: number; response?: { status?: number } })?.code
+          ?? (error as { response?: { status?: number } })?.response?.status;
+        return {
+          status: statusCode === 401 || statusCode === 403 ? 'PERMISSION_REQUIRED' : 'UNAVAILABLE',
+          rows: [] as Record<string, unknown>[],
+        };
+      }
+    };
+
+    const [demographics, geography] = await Promise.all([
+      safeQuery('ageGroup,gender', 'viewerPercentage'),
+      safeQuery('country', 'views'),
+    ]);
+    const ageAndGender = demographics.status === 'AVAILABLE' ? demographics.rows.flatMap(row => {
+      if (row.viewerPercentage === null || row.viewerPercentage === undefined) return [];
+      const viewerPercentage = Number(row.viewerPercentage);
+      return Number.isFinite(viewerPercentage) ? [{ ageGroup: String(row.ageGroup ?? 'unknown'), gender: String(row.gender ?? 'unknown'), viewerPercentage }] : [];
+    }) : null;
+    const viewsByCountry = geography.status === 'AVAILABLE' ? geography.rows.flatMap(row => {
+      if (row.views === null || row.views === undefined) return [];
+      const views = Number(row.views);
+      return Number.isFinite(views) ? [{ countryCode: String(row.country ?? 'ZZ'), views }] : [];
+    }) : null;
+    const status = (ageAndGender?.length ?? 0) > 0 || (viewsByCountry?.length ?? 0) > 0
+      ? 'AVAILABLE'
+      : [demographics.status, geography.status].includes('PERMISSION_REQUIRED')
+        ? 'PERMISSION_REQUIRED'
+        : [demographics.status, geography.status].every(value => value === 'NO_DATA')
+          ? 'NO_DATA' : 'UNAVAILABLE';
+
+    return {
+      platform: 'YOUTUBE',
+      status,
+      message: status === 'AVAILABLE'
+        ? 'Audience insights are returned directly from YouTube Analytics. YouTube may suppress demographic or geographic rows when its privacy thresholds are not met.'
+        : status === 'PERMISSION_REQUIRED'
+          ? 'YouTube did not authorize one or more audience reports for this connection. No audience values are estimated.'
+          : status === 'NO_DATA'
+            ? 'YouTube returned no audience rows for this reporting window. This is not a zero-audience result.'
+            : 'YouTube audience analytics are temporarily unavailable. Existing channel data is unchanged.',
+      reportingPeriod: { startDate, endDate, days: windowDays },
+      provenance: { source: 'YouTube Analytics API v2', retrievedAt: new Date().toISOString() },
+      ageAndGender: ageAndGender?.length ? ageAndGender : null,
+      viewsByCountry: viewsByCountry?.length ? viewsByCountry : null,
+      limitations: 'Only aggregated provider-reported values are shown. YouTube may omit low-volume demographic and geographic data; omitted rows are not treated as zero.',
+    };
+  }
+
+  async earningsInsights(userId: string, workspaceId: string, windowDays = 30, currencyCode = 'UGX') {
+    const membership = await this.prisma.workspaceMembership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      include: { workspace: true },
+    });
+    if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
+    if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
+    if (!['UGX', 'USD', 'EUR', 'GBP'].includes(currencyCode)) throw new BadRequestException('currency must be UGX, USD, EUR, or GBP');
+
+    const credential = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId } });
+    if (!credential || credential.revokedAt) {
+      return {
+        platform: 'YOUTUBE', status: 'NOT_CONNECTED',
+        message: 'Connect a YouTube channel to check provider-reported estimated earnings.',
+        totalEstimatedRevenue: null, currency: currencyCode, daily: null,
+      };
+    }
+
+    const grantedScopes = credential.scopes ?? [];
+    if (!grantedScopes.includes('https://www.googleapis.com/auth/yt-analytics-monetary.readonly')) {
+      return {
+        platform: 'YOUTUBE', status: 'PERMISSION_REQUIRED',
+        message: 'YouTube estimated earnings require an optional monetary analytics permission. Hookd has not requested it and will not request it unless you explicitly approve.',
+        totalEstimatedRevenue: null, currency: currencyCode, daily: null,
+      };
+    }
+    if (!grantedScopes.includes('https://www.googleapis.com/auth/youtube.readonly')) {
+      return {
+        platform: 'YOUTUBE', status: 'PERMISSION_REQUIRED',
+        message: 'The connected account is missing a read-only YouTube permission required for Analytics reports. No permission request has been made.',
+        totalEstimatedRevenue: null, currency: currencyCode, daily: null,
+      };
+    }
+
+    const { client } = await this.authorizedClient(workspaceId);
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: client });
+    const end = new Date();
+    end.setUTCDate(end.getUTCDate() - 1);
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (windowDays - 1));
+    const date = (value: Date) => value.toISOString().slice(0, 10);
+    const startDate = date(start);
+    const endDate = date(end);
+    try {
+      const response = await analytics.reports.query({
+        ids: 'channel==MINE', startDate, endDate, dimensions: 'day',
+        metrics: 'estimatedRevenue', currency: currencyCode, maxResults: 200,
+      });
+      const headers = (response.data.columnHeaders ?? []).map(header => header.name ?? '');
+      const rows = (response.data.rows ?? []).map(row =>
+        Object.fromEntries(headers.map((name, index) => [name, row[index]])),
+      );
+      const daily = rows.flatMap(row => {
+        if (row.estimatedRevenue === null || row.estimatedRevenue === undefined) return [];
+        const estimatedRevenue = Number(row.estimatedRevenue);
+        return row.day && Number.isFinite(estimatedRevenue) ? [{ date: String(row.day), estimatedRevenue }] : [];
+      });
+      const status = daily.length ? 'AVAILABLE' : 'NO_DATA';
+      return {
+        platform: 'YOUTUBE',
+        status,
+        message: status === 'AVAILABLE'
+          ? 'Estimated revenue is reported by YouTube Analytics. It is not a confirmed payout and may be adjusted by YouTube.'
+          : 'YouTube returned no estimated revenue rows for this reporting window. This does not mean earnings were zero.',
+        reportingPeriod: { startDate, endDate, days: windowDays },
+        provenance: { source: 'YouTube Analytics API v2', metric: 'estimatedRevenue', retrievedAt: new Date().toISOString() },
+        totalEstimatedRevenue: status === 'AVAILABLE' ? daily.reduce((sum, row) => sum + row.estimatedRevenue, 0) : null,
+        currency: currencyCode,
+        daily: status === 'AVAILABLE' ? daily : null,
+        confirmedPayout: null,
+        perVideo: null,
+        limitations: 'This is provider-reported estimated revenue only. Finalized payouts and per-video earnings are not provided by this endpoint. YouTube may adjust estimates after the reporting period.',
+      };
+    } catch (error) {
+      return {
+        platform: 'YOUTUBE',
+        status: 'UNAVAILABLE',
+        message: 'YouTube did not provide an earnings report for this connection. This can reflect channel eligibility or provider authorization; Hookd will not assume the reason or estimate revenue from views.',
+        reportingPeriod: { startDate, endDate, days: windowDays },
+        provenance: { source: 'YouTube Analytics API v2', retrievedAt: new Date().toISOString() },
+        totalEstimatedRevenue: null, currency: currencyCode, daily: null,
+        confirmedPayout: null, perVideo: null,
+      };
+    }
+  }
+
   async listVideos(userId: string, workspaceId: string, limit = 50) {
     await this.membership(userId, workspaceId);
     const channel = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId }, orderBy: { lastSyncedAt: 'desc' } });

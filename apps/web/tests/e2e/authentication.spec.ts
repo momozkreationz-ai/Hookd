@@ -43,7 +43,7 @@ test("creator can sign in, reach the workspace and sign out", async ({ page }) =
 
   await page.getByRole("button", { name: "Security" }).click();
   await expect(page.getByText("Two-factor authentication is enabled for this account.")).toBeVisible();
-  await page.getByRole("button", { name: "↗" }).click();
+  await page.locator("button.logout").click();
   await expect(page.getByRole("heading", { name: /make your next move/i })).toBeVisible();
 });
 
