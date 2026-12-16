@@ -3,7 +3,7 @@ type TopicSignal = { topic: string; status?: string; currentVideoCount?: number;
 type Benchmark = { channelId?: string; title?: string; role?: string; subscribers?: number | null; sampleSize?: number; medianViewsPerDay?: number; medianEngagementRate?: number | null; freshness?: string | null };
 
 const STOP = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','content','creator','channel','video','videos','people','help']);
-const words = (value: string) => [...new Set(value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\\s]/g, ' ').split(/\\s+/).filter(word => word.length > 2 && !STOP.has(word) && !/^\\d+$/.test(word)))];
+const words = (value: string) => [...new Set(value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(word => word.length > 2 && !STOP.has(word) && !/^\\d+$/.test(word)))];
 
 export function buildAdvancedCreatorIntelligence(input: {
   briefKeywords: string[];
@@ -48,7 +48,7 @@ export function buildAdvancedCreatorIntelligence(input: {
   const peerValues = peers.map(row => row.medianViewsPerDay ?? 0).filter(value => value > 0).sort((a,b)=>a-b);
   const peerMedian = peerValues.length ? peerValues[Math.floor(peerValues.length / 2)]! : null;
   const benchmarkSummary = {
-    status: own && peers.length ? 'COMPARATIVE_SAMPLE' : input.benchmarks.length ? 'LIMITED_SAMPLE' : 'NOT_AVAILABLE',
+    status: own && peers.length >= 3 ? 'COMPARATIVE_SAMPLE' : input.benchmarks.length ? 'LIMITED_SAMPLE' : 'NOT_AVAILABLE',
     windowDays: input.benchmarkWindowDays,
     ownChannel: own ? { sampleSize: own.sampleSize ?? 0, medianPublicViewsPerDay: own.medianViewsPerDay ?? null, freshness: own.freshness ?? null } : null,
     comparableCohort: { channelCount: peers.length, medianPublicViewsPerDay: peerMedian },
