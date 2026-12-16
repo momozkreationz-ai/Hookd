@@ -73,14 +73,31 @@ Caddy obtains and renews TLS certificates after DNS resolves to the VM and ports
 
 ## Media storage gate
 
-Hookd's upload intelligence needs private object storage for source videos and derived assets. The Compose file does not provision object storage. The environment template exposes S3-compatible `OBJECT_STORAGE_*` settings, but do not assume a Google Cloud Storage bucket is compatible until the current storage adapter, signing implementation, upload CORS and signed URL flows have been verified together.
+Hookd's upload intelligence needs private object storage for source videos and derived assets. The Compose file does not provision object storage. The current `StorageService` uses the AWS SDK for JavaScript v3 (`S3Client`) for signed single-part uploads, multipart uploads, object metadata checks, private reads, deletes and worker downloads.
+
+Google Cloud Storage supports an S3 interoperability path through its XML API. Google documents using the endpoint `https://storage.googleapis.com`, Cloud Storage HMAC credentials, and AWS-compatible multipart uploads. The current adapter is therefore a plausible fit without replacing its storage implementation, but **live compatibility is not yet verified**. Do not enable cloud uploads until the integration checks below pass.
+
+Expected configuration for a dedicated Cloud Storage bucket:
+- `OBJECT_STORAGE_ENDPOINT=https://storage.googleapis.com`
+- `OBJECT_STORAGE_REGION=auto` (the documented S3 interoperability example uses `auto`; verify signing against the selected SDK version).
+- `OBJECT_STORAGE_BUCKET` set to the private bucket name.
+- `OBJECT_STORAGE_ACCESS_KEY_ID` and `OBJECT_STORAGE_SECRET_ACCESS_KEY` set to a Cloud Storage HMAC access ID and secret created for a dedicated, least-privilege service account. These are not ordinary service-account JSON keys.
+- Keep `OBJECT_STORAGE_PUBLIC_BASE_URL` unset unless a separately reviewed feature requires it; private reads should continue to use short-lived signed URLs.
 
 Before enabling uploads in the cloud:
-- Confirm the backend storage adapter and whether it supports Google Cloud Storage's XML interoperability API or requires a different adapter.
-- Use a private bucket, least-privilege credentials, short-lived signed URLs and exact CORS origins.
-- Confirm retention/deletion policy and verify that expired source videos and derived assets are actually removed.
-- Keep upload/AI analysis disabled until storage and user-consent paths pass end-to-end tests.
+- Verify the AWS SDK's path style, signing region, signed PUT headers and generated URLs against the Cloud Storage XML API using the dedicated HMAC credentials.
+- Exercise create multipart upload, part signing/upload, list parts, complete, abort, HEAD metadata verification, GET signed read and DELETE. Confirm browser CORS for the exact web origin and required headers, especially `Content-Type` and multipart `ETag` response exposure.
+- Verify the 16 MiB part size against Cloud Storage multipart constraints and test the full 2 GB maximum using a controlled non-sensitive test object before enabling the feature for users.
+- Configure a lifecycle rule to remove abandoned multipart uploads and enforce the application's source-video and derived-asset retention policy. Verify actual deletion.
+- Use a private bucket and least-privilege HMAC credentials; keep credentials only in the VM's protected environment or a secret manager. Rotate credentials safely.
+- Keep upload/AI analysis disabled until storage, retention and user-consent paths pass end-to-end tests.
 - Do not store video uploads on the VM boot disk as a substitute for object storage.
+
+Official compatibility references:
+- Cloud Storage S3 interoperability: https://docs.cloud.google.com/storage/docs/interoperability
+- Cloud Storage HMAC keys: https://docs.cloud.google.com/storage/docs/authentication/hmackeys
+- XML API multipart uploads: https://docs.cloud.google.com/storage/docs/multipart-uploads
+- Cloud Storage signed URLs: https://docs.cloud.google.com/storage/docs/access-control/signed-urls
 
 ## Prepare and deploy
 
