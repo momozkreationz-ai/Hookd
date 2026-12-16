@@ -21,6 +21,13 @@ Turn Hookd's existing creator and cross-platform data into trustworthy growth an
 - Preserve provenance, reporting period, granularity, and provider-specific limitations.
 - Keep demographic reporting aggregated; do not expose individual viewer identities.
 
+### YouTube audience analytics implementation
+- Uses the official YouTube Analytics API v2 with the already requested YouTube read-only OAuth permission.
+- Retrieves aggregated age-group/gender viewer percentages and views by country for 7/30/90-day reporting windows.
+- Keeps reports live and server-side; audience payloads and provider tokens are not persisted.
+- Reports explicit not-connected, permission-required, no-data, and unavailable states. YouTube may suppress low-volume demographic/geographic rows.
+- The API's reporting period ends on the previous UTC day to avoid presenting an incomplete current day.
+
 ### 2. Growth analytics
 - Add consistent time-window summaries for views, followers/subscribers, publishing cadence, and available engagement metrics.
 - Add growth trends and period-over-period comparisons only when comparable snapshots exist.
