@@ -109,7 +109,7 @@ export class PlatformAnalyticsService {
 
     const now = new Date();
     const windowStart = new Date(now.getTime() - windowDays * 86_400_000);
-    const [channels, accounts] = await Promise.all([
+    const [channels, accounts, otherPublishedMedia, youtubePublishedMedia] = await Promise.all([
       this.prisma.youTubeChannel.findMany({
         where: { workspaceId },
         include: { snapshots: { orderBy: { capturedAt: 'desc' }, take: 100 } },
@@ -120,7 +120,34 @@ export class PlatformAnalyticsService {
         select: { id: true, platform: true, displayName: true, username: true, lastSyncedAt: true, scopes: true },
         orderBy: { platform: 'asc' },
       }),
+      this.prisma.platformMediaItem.findMany({
+        where: {
+          account: { workspaceId, revokedAt: null },
+          publishedAt: { gte: windowStart, lte: now },
+        },
+        select: { publishedAt: true, account: { select: { platform: true } } },
+      }),
+      this.prisma.youTubeVideo.findMany({
+        where: { channel: { workspaceId }, publishedAt: { gte: windowStart, lte: now } },
+        select: { publishedAt: true },
+      }),
     ]);
+
+    const cadenceCounts: Record<CreatorPlatform, number> = {
+      YOUTUBE: youtubePublishedMedia.length,
+      TIKTOK: 0,
+      INSTAGRAM: 0,
+    };
+    for (const item of otherPublishedMedia) {
+      cadenceCounts[item.account.platform] += 1;
+    }
+    const publishingCadence = (Object.keys(cadenceCounts) as CreatorPlatform[]).map((platform) => ({
+      platform,
+      publishedPosts: cadenceCounts[platform],
+      windowDays,
+      averagePerWeek: Number((cadenceCounts[platform] / windowDays * 7).toFixed(2)),
+      status: 'SOURCE_PUBLICATION_DATES',
+    }));
 
     const youtube = channels.map((channel) => {
       const snapshots = channel.snapshots;
@@ -167,6 +194,7 @@ export class PlatformAnalyticsService {
         username: account.username, lastSyncedAt: account.lastSyncedAt?.toISOString() ?? null,
       })),
       channelGrowth: youtube,
+      publishingCadence,
       audienceInsights: {
         status: 'NOT_YET_AVAILABLE',
         message: 'Audience age and geography insights are not currently collected. Hookd will only display these when the connected platform provides them through an authorized official analytics API.',
