@@ -121,7 +121,7 @@ scripts/deploy/check-production.sh
 The repository now provides a controlled deployment command. First run its read-only preflight:
 
 ```sh
-scripts/deploy/deploy-production.sh --dry-run
+bash scripts/deploy/deploy-production.sh --dry-run
 ```
 
 The dry run validates the production environment and Docker Compose configuration, then prints the planned operations. It does not build images, start containers, change databases or contact Google Cloud.
@@ -129,7 +129,7 @@ The dry run validates the production environment and Docker Compose configuratio
 Only after the billing, VM, DNS, secrets and media-storage gates have been approved and configured should an operator deliberately run:
 
 ```sh
-scripts/deploy/deploy-production.sh --apply
+bash scripts/deploy/deploy-production.sh --apply
 ```
 
 Apply mode requires an interactive terminal and the exact confirmation `DEPLOY`. It verifies that the existing database is running, creates a PostgreSQL custom-format backup, verifies its SHA-256 checksum, builds the API/worker/web images, applies the Compose release, and waits for database, Redis, API readiness, web, worker and Caddy checks. It stops if the pre-deployment backup or checksum cannot be verified.
