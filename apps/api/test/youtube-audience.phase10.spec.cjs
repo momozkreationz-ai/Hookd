@@ -16,13 +16,20 @@ test('audience analytics reports not connected without fabricating audience data
   assert.equal(result.viewsByCountry, null);
 });
 
-test('audience analytics requires the currently documented YouTube read-only scope', async () => {
+test('audience analytics accepts the YouTube Analytics read-only scope', async () => {
   const result = await service({
     credential: { id: 'credential-1', revokedAt: null, scopes: ['https://www.googleapis.com/auth/yt-analytics.readonly'] },
   }).audienceInsights('user-1', 'workspace-1', 30);
+  assert.notEqual(result.status, 'PERMISSION_REQUIRED');
+  assert.equal(result.platform, 'YOUTUBE');
+});
+
+test('audience analytics rejects a YouTube Data API scope without Analytics permission', async () => {
+  const result = await service({
+    credential: { id: 'credential-1', revokedAt: null, scopes: ['https://www.googleapis.com/auth/youtube.readonly'] },
+  }).audienceInsights('user-1', 'workspace-1', 30);
   assert.equal(result.status, 'PERMISSION_REQUIRED');
   assert.equal(result.ageAndGender, null);
-  assert.match(result.message, /reconnect/i);
 });
 
 test('audience analytics preserves workspace isolation and permits read-only workspace members', async () => {
