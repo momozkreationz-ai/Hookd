@@ -280,6 +280,7 @@ class _HookdHomeState extends State<HookdHome> {
 
   Widget growthPanel() {
     final channels = growthSummary?['channelGrowth'] as List<dynamic>? ?? [];
+    final cadence = growthSummary?['publishingCadence'] as List<dynamic>? ?? [];
     final ageAndGender = youtubeAudience?['ageAndGender'] as List<dynamic>? ?? [];
     final countries = youtubeAudience?['viewsByCountry'] as List<dynamic>? ?? [];
     final daily = youtubeEarnings?['daily'] as List<dynamic>? ?? [];
@@ -295,6 +296,18 @@ class _HookdHomeState extends State<HookdHome> {
             items: [7, 30, 90].map((days) => DropdownMenuItem(value: days, child: Text('Last $days days'))).toList(),
             onChanged: (value) { if (value != null) run(() async { growthWindowDays = value; await loadGrowth(); }); }),
           const SizedBox(height: 14),
+          Text('Publishing cadence', style: Theme.of(context).textTheme.titleMedium),
+          const Text('Published posts counted from source publication dates. Platform counts are kept separate.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+          if (cadence.isEmpty) const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('Publishing dates are not available for this reporting window yet.', style: TextStyle(color: Colors.white60)),
+          ) else ...cadence.map((row) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(row['platform']?.toString() ?? 'Platform'),
+            subtitle: Text('${row['publishedPosts'] ?? 0} published posts · ${row['averagePerWeek'] ?? 0} per week on average'),
+            trailing: const Icon(Icons.calendar_month_outlined, color: Color(0xFF93C5FD)),
+          )),
+          const Divider(),
           Text('Channel growth', style: Theme.of(context).textTheme.titleMedium),
           if (channels.isEmpty) const Text('No comparable channel snapshots are available yet.', style: TextStyle(color: Colors.white60))
           else ...channels.map((channel) {
