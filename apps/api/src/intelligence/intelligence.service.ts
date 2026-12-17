@@ -119,6 +119,35 @@ export class IntelligenceService {
     return { channel, videos: mapped, baseline, observedSampleSize: observed.length, proxySampleSize, insufficientIntervalSampleSize, mad, confidence };
   }
 
+  async readiness(userId: string, workspaceId: string) {
+    const membership = await this.prisma.workspaceMembership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      include: { workspace: { select: { status: true } } },
+    });
+    if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
+    const [channel, research] = await Promise.all([
+      this.prisma.youTubeChannel.findFirst({
+        where: { workspaceId, credential: { revokedAt: null } },
+        orderBy: { lastSyncedAt: 'desc' },
+        select: { id: true, title: true, lastSyncedAt: true, _count: { select: { videos: true } } },
+      }),
+      this.prisma.creatorResearchRecord.findMany({
+        where: { workspaceId, expiresAt: { gt: new Date() }, researchType: { in: ['COMPETITORS', 'MARKET_TRENDS'] } },
+        orderBy: { collectedAt: 'desc' }, take: 10,
+        select: { researchType: true, collectedAt: true },
+      }),
+    ]);
+    const researchTypes = new Set(research.map(item => item.researchType));
+    return {
+      hasConnectedChannel: Boolean(channel),
+      channel: channel ? { title: channel.title, lastSyncedAt: channel.lastSyncedAt?.toISOString() ?? null, indexedVideoCount: channel._count.videos } : null,
+      publicResearch: { competitorResearchAvailable: researchTypes.has('COMPETITORS'), marketTrendResearchAvailable: researchTypes.has('MARKET_TRENDS'),
+        latestCollectedAt: research[0]?.collectedAt.toISOString() ?? null },
+      availableBeforeConnecting: ['idea_to_niche_discovery', 'public_competitor_research', 'cached_public_market_research'],
+      requiresChannelConnection: ['personal_channel_overview', 'own_channel_topic_clusters', 'channel_relative_outliers', 'personalized_opportunity_ranking', 'owner_authorized_audience_and_earnings'],
+    };
+  }
+
   async overview(userId: string, workspaceId: string) {
     const { channel, videos, baseline, observedSampleSize, proxySampleSize, insufficientIntervalSampleSize, confidence } = await this.load(userId, workspaceId);
     const totalViews = videos.reduce((sum, video) => sum + video.views, 0);
