@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { google, youtube_v3 } from 'googleapis';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { getYouTubeSyncVideoLimit, planYouTubeVideoRefresh } from './youtube-sync-plan';
 
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly'];
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -143,20 +144,43 @@ export class YouTubeService {
       quotaUnits += 1;
       const channelItem = channelResponse.data.items?.[0];
       if (!channelItem?.id) throw new BadRequestException('No YouTube channel was returned for this account');
+
+      // Read the previous timestamp before saveChannel updates it.
+      const previousChannel = await this.prisma.youTubeChannel.findUnique({
+        where: { workspaceId_platformId: { workspaceId, platformId: channelItem.id } },
+        select: { id: true, lastSyncedAt: true },
+      });
       const channel = await this.saveChannel(workspaceId, credential.id, channelItem);
       await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { channelId: channel.id } });
+
       const uploadsPlaylist = channelItem.contentDetails?.relatedPlaylists?.uploads;
-      let videoIds: string[] = [];
+      const candidateVideoIds: string[] = [];
       let pageToken: string | undefined;
-      while (uploadsPlaylist && videoIds.length < 200) {
-        const page = await youtube.playlistItems.list({ part: ['contentDetails'], playlistId: uploadsPlaylist, maxResults: 50, pageToken });
+      const videoLimit = getYouTubeSyncVideoLimit(previousChannel?.lastSyncedAt ?? null);
+      while (uploadsPlaylist && candidateVideoIds.length < videoLimit) {
+        const page = await youtube.playlistItems.list({
+          part: ['contentDetails'], playlistId: uploadsPlaylist,
+          maxResults: Math.min(50, videoLimit - candidateVideoIds.length), pageToken,
+        });
         quotaUnits += 1;
-        videoIds.push(...(page.data.items ?? []).map(v => v.contentDetails?.videoId).filter((id): id is string => Boolean(id)));
+        candidateVideoIds.push(...(page.data.items ?? [])
+          .map(v => v.contentDetails?.videoId)
+          .filter((id): id is string => Boolean(id)));
         pageToken = page.data.nextPageToken ?? undefined;
         if (!pageToken) break;
       }
-      for (let i = 0; i < videoIds.length; i += 50) {
-        const ids = videoIds.slice(i, i + 50);
+
+      const uniqueCandidateIds = [...new Set(candidateVideoIds)];
+      const existingVideos = uniqueCandidateIds.length
+        ? await this.prisma.youTubeVideo.findMany({
+            where: { channelId: channel.id, platformId: { in: uniqueCandidateIds } },
+            select: { platformId: true, lastSyncedAt: true },
+          })
+        : [];
+      const refreshPlan = planYouTubeVideoRefresh(uniqueCandidateIds, existingVideos, new Date());
+      const videosToFetch = refreshPlan.videoIds;
+      for (let i = 0; i < videosToFetch.length; i += 50) {
+        const ids = videosToFetch.slice(i, i + 50);
         const response = await youtube.videos.list({ part: ['snippet', 'contentDetails', 'statistics', 'status'], id: ids, maxResults: 50 });
         quotaUnits += 1;
         for (const video of response.data.items ?? []) {
@@ -168,15 +192,39 @@ export class YouTubeService {
             durationSeconds: durationSeconds(video.contentDetails?.duration), thumbnailUrl: snippet?.thumbnails?.high?.url ?? snippet?.thumbnails?.default?.url ?? null,
             categoryId: snippet?.categoryId ?? null, tags: snippet?.tags ?? [], privacyStatus: video.status?.privacyStatus ?? null, lastSyncedAt: new Date(),
           };
-          const saved = await this.prisma.youTubeVideo.upsert({ where: { channelId_platformId: { channelId: channel.id, platformId: video.id } }, create: { channelId: channel.id, platformId: video.id, ...data }, update: { ...data } });
-          await this.prisma.youTubeVideoSnapshot.create({ data: { videoId: saved.id, viewCount: toBigInt(stats?.viewCount), likeCount: stats?.likeCount ? toBigInt(stats.likeCount) : null, commentCount: stats?.commentCount ? toBigInt(stats.commentCount) : null } });
+          const saved = await this.prisma.youTubeVideo.upsert({
+            where: { channelId_platformId: { channelId: channel.id, platformId: video.id } },
+            create: { channelId: channel.id, platformId: video.id, ...data },
+            update: { ...data },
+          });
+          await this.prisma.youTubeVideoSnapshot.create({
+            data: { videoId: saved.id, viewCount: toBigInt(stats?.viewCount), likeCount: stats?.likeCount ? toBigInt(stats.likeCount) : null, commentCount: stats?.commentCount ? toBigInt(stats.commentCount) : null },
+          });
         }
       }
-      await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { status: 'SUCCEEDED', quotaUnits, videosFetched: videoIds.length, completedAt: new Date() } });
-      await this.prisma.auditLog.create({ data: { workspaceId, actorUserId: userId, action: 'youtube.channel.synced', resource: 'youtube_channel', resourceId: channel.id, metadata: { videosFetched: videoIds.length, quotaUnits } } });
-      return { success: true, channel: { id: channel.id, platformId: channel.platformId, title: channel.title }, videosFetched: videoIds.length, quotaUnits };
+      await this.prisma.youTubeSyncRun.update({
+        where: { id: run.id },
+        data: { status: 'SUCCEEDED', quotaUnits, videosFetched: videosToFetch.length, completedAt: new Date() },
+      });
+      await this.prisma.auditLog.create({
+        data: {
+          workspaceId, actorUserId: userId, action: 'youtube.channel.synced', resource: 'youtube_channel', resourceId: channel.id,
+          metadata: { videosDiscovered: uniqueCandidateIds.length, videosFetched: videosToFetch.length, videosSkippedAsFresh: refreshPlan.skippedFreshCount, quotaUnits },
+        },
+      });
+      return {
+        success: true,
+        channel: { id: channel.id, platformId: channel.platformId, title: channel.title },
+        videosDiscovered: uniqueCandidateIds.length,
+        videosFetched: videosToFetch.length,
+        videosSkippedAsFresh: refreshPlan.skippedFreshCount,
+        quotaUnits,
+      };
     } catch (error) {
-      await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { status: 'FAILED', quotaUnits, errorCode: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN', completedAt: new Date() } });
+      await this.prisma.youTubeSyncRun.update({
+        where: { id: run.id },
+        data: { status: 'FAILED', quotaUnits, errorCode: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN', completedAt: new Date() },
+      });
       throw error;
     }
   }
