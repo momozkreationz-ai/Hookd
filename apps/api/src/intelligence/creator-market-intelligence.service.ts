@@ -14,6 +14,19 @@ const day = 86_400_000;
 const COMPETITOR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MARKET_TRENDS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const BENCHMARK_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const extractTopicTerms = (value: string, stop: Set<string>) => {
+  const words = value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\\s]/g, ' ').split(/\\s+/).filter(Boolean);
+  const valid = (word: string) => word.length >= 3 && !stop.has(word) && !/^\\d+$/.test(word);
+  const result = new Set<string>();
+  for (let index = 0; index < words.length; index++) {
+    const current = words[index];
+    if (!current || !valid(current)) continue;
+    result.add(current);
+    const next = words[index + 1];
+    if (next && valid(next)) result.add(current + ' ' + next);
+  }
+  return [...result];
+};
 const num = (v: string | number | null | undefined) => v == null ? null : Number(v);
 const duration = (v?: string | null) => {
   if (!v) return null;
@@ -224,7 +237,7 @@ export class CreatorMarketIntelligenceService {
         quotaUnits: number; collectedAt: string; coverage: string; topics: unknown[];
         methodology: string; limitations: string[];
       };
-      if (payload.cacheVersion === 2) {
+      if (payload.cacheVersion === 3) {
         const { cacheVersion: _cacheVersion, ...publicPayload } = payload;
         return { researchId: cached.id, ...publicPayload, quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits, cacheHit: true };
       }
@@ -242,7 +255,6 @@ export class CreatorMarketIntelligenceService {
     const current = new Map<string, { videos: Set<string>; views: number; examples: string[]; channels: Set<string> }>();
     const previous = new Map<string, { videos: Set<string>; views: number; examples: string[]; channels: Set<string> }>();
     let quotaUnits = 0, collectedVideos = 0;
-    const stop = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','video']);
     for (const channelId of channels.slice(0, 6)) {
       const result = await youtube.search.list({ part: ['snippet'], channelId, type: ['video'], order: 'date',
         publishedAfter: new Date(previousStart).toISOString(), maxResults: 50 });
@@ -261,18 +273,19 @@ export class CreatorMarketIntelligenceService {
         collectedVideos++;
         const target = published >= currentStart ? current : previous;
         const title = item.snippet?.title ?? '';
-        const words = new Set(title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g,' ').split(/\s+/).filter(w=>w.length>=3&&!stop.has(w)&&!/^\d+$/.test(w)));
-        for (const word of words) {
-          const value = target.get(word) ?? { videos:new Set<string>(), views:0, examples:[], channels:new Set<string>() };
+        const stop = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','video']);
+        const phrases = extractTopicTerms(title, stop);
+        for (const phrase of phrases) {
+          const value = target.get(phrase) ?? { videos:new Set<string>(), views:0, examples:[], channels:new Set<string>() };
           value.videos.add(id); value.channels.add(channelId); value.views += stats.get(id) ?? 0;
           if (value.examples.length<3) value.examples.push(title);
-          target.set(word,value);
+          target.set(phrase,value);
         }
       }
     }
     const topics = [...current.entries()].map(([topic,value])=>{
       const prior=previous.get(topic), delta=prior?.videos.size ? (value.videos.size-prior.videos.size)/prior.videos.size : null;
-      return { topic, currentVideoCount:value.videos.size, previousVideoCount:prior?.videos.size??0,
+      return { topic, topicType: topic.includes(' ') ? 'phrase' : 'keyword', currentVideoCount:value.videos.size, previousVideoCount:prior?.videos.size??0,
         currentChannelCount:value.channels.size, previousChannelCount:prior?.channels.size??0,
         currentAverageViews:Math.round(value.views/Math.max(1,value.videos.size)),
         publishingChange:delta===null?null:Number(delta.toFixed(2)),
@@ -280,11 +293,11 @@ export class CreatorMarketIntelligenceService {
         exampleTitles:value.examples };
     }).sort((a,b)=>(b.publishingChange??-1)-(a.publishingChange??-1)).slice(0,40);
     const payload = {
-      cacheVersion: 2, windowDays, comparisonWindow: `preceding ${windowDays} days`, cohortSize: channels.length,
+      cacheVersion: 3, windowDays, comparisonWindow: `preceding ${windowDays} days`, cohortSize: channels.length,
       videosAnalyzed: collectedVideos, quotaUnits, collectedAt: new Date(now).toISOString(),
       coverage: channels.length > 1 ? 'multi_channel_public_sample' : 'single_channel_sample', topics,
-      methodology: 'Aggregates public video titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.',
-      limitations: ['Search results are relevance-ranked and do not cover the full YouTube market.', 'Topic extraction is lexical; semantically related phrases may be split.', 'A 50% increase with at least three current-window videos is an acceleration signal, not proof of demand.', 'Competitor public lifetime views are not historical view snapshots.'],
+      methodology: 'Extracts individual keywords and adjacent two-word phrases from sampled public YouTube titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.'
+      limitations: ['Search results are relevance-ranked and do not cover the full YouTube market.', 'Topic extraction uses adjacent lexical bigrams; synonyms and semantically related phrases may still be split.', 'A 50% increase with at least three current-window videos is an acceleration signal, not proof of demand.', 'Competitor public lifetime views are not historical view snapshots.'],
     };
     const record = await this.saveResearch(workspaceId, userId, 'MARKET_TRENDS', String(windowDays), payload, MARKET_TRENDS_CACHE_TTL_MS);
     await this.meterResearch(workspaceId, record.id, 'research.market_trends');
