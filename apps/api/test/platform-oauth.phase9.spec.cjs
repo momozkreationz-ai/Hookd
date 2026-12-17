@@ -43,28 +43,15 @@ test('platform tokens are encrypted with authenticated AES-256-GCM and reject ta
   }
 });
 
-test('TikTok authorization state is random, hashed, workspace-bound and short-lived', async () => {
+test('TikTok and Instagram authorization are disabled for the YouTube-first release', async () => {
   setProviderConfig();
-  let stored;
-  const prisma = {
-    workspaceMembership: { findUnique: async () => ({ role: 'OWNER', workspace: { status: 'ACTIVE' } }) },
-    platformOAuthState: { create: async ({ data }) => { stored = data; return data; } },
-  };
+  const prisma = { workspaceMembership: { findUnique: async () => ({ role: 'OWNER', workspace: { status: 'ACTIVE' } }) } };
   try {
     const service = new PlatformOAuthService(prisma);
-    const result = await service.authorizationUrl('user-7', 'workspace-9', 'TIKTOK');
-    const url = new URL(result.authorizationUrl);
-    const state = url.searchParams.get('state');
-    assert.ok(state && state.length >= 40);
-    assert.notEqual(stored.stateHash, state);
-    assert.equal(stored.userId, 'user-7');
-    assert.equal(stored.workspaceId, 'workspace-9');
-    assert.equal(stored.platform, 'TIKTOK');
-    assert.equal(stored.redirectUri, process.env.TIKTOK_REDIRECT_URI);
-    assert.equal(result.expiresInSeconds, 600);
-    assert.equal(url.searchParams.get('scope'), 'user.info.basic,user.info.profile,video.list');
-    assert.ok(stored.expiresAt.getTime() > Date.now());
-    assert.ok(stored.expiresAt.getTime() <= Date.now() + 10 * 60 * 1000 + 1000);
+    await assert.rejects(
+      () => service.authorizationUrl('user-7', 'workspace-9', 'TIKTOK'),
+      error => error.getStatus() === 503 && /scheduled after the YouTube-first Hookd release/.test(error.message),
+    );
   } finally {
     restoreEnvironment();
   }
