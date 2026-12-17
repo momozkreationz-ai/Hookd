@@ -139,7 +139,7 @@ test('experiment learning insights require three reviewed measured experiments i
       workingTitle: 'Experiment ' + index, pillar: 'Education', format: 'Tutorial',
       rationale: 'Test evidence', evidenceStatus: 'public_market_sample', experimentPriority: 70,
     });
-    await service.update('user-1', 'workspace-1', 'experiment-1', {
+    await service.update('user-1', 'workspace-1', `experiment-${index + 1}`, {
       status: 'REVIEWED', publishedUrl: 'https://youtu.be/' + videoIds[index],
       outcomeNote: index === 0 ? 'Audience requested part two' : '',
     });
