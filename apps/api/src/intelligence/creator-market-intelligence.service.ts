@@ -200,11 +200,11 @@ export class CreatorMarketIntelligenceService {
     });
     if (cached) {
       const payload = cached.result as {
-        windowDays: number; comparisonWindow: string; cohortSize: number; videosAnalyzed: number;
+        cacheVersion?: number; windowDays: number; comparisonWindow: string; cohortSize: number; videosAnalyzed: number;
         quotaUnits: number; collectedAt: string; coverage: string; topics: unknown[];
         methodology: string; limitations: string[];
       };
-      return { researchId: cached.id, ...payload, quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits, cacheHit: true };
+      if (payload.cacheVersion === 2) return { researchId: cached.id, ...payload, quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits, cacheHit: true };
     }
     await this.billing.assertUsageLimit(userId, workspaceId, 'research.market_trends');
     const latest = await this.prisma.creatorResearchRecord.findFirst({
@@ -257,7 +257,7 @@ export class CreatorMarketIntelligenceService {
         exampleTitles:value.examples };
     }).sort((a,b)=>(b.publishingChange??-1)-(a.publishingChange??-1)).slice(0,40);
     const payload = {
-      windowDays, comparisonWindow: `preceding ${windowDays} days`, cohortSize: channels.length,
+      cacheVersion: 2, windowDays, comparisonWindow: `preceding ${windowDays} days`, cohortSize: channels.length,
       videosAnalyzed: collectedVideos, quotaUnits, collectedAt: new Date(now).toISOString(),
       coverage: channels.length > 1 ? 'multi_channel_public_sample' : 'single_channel_sample', topics,
       methodology: 'Aggregates public video titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.',
