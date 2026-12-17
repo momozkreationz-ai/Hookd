@@ -1,14 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type Workspace = { id: string; name: string; role: string };
 type Session = { accessToken: string; user: { email: string; displayName?: string | null }; workspaces: Workspace[] };
-type Finding = { id: string; category: string; title: string; explanation: string; recommendation?: string | null; confidence: string; priority: number; evidence?: Record<string, unknown> | null };
-type Analysis = { id: string; status: string; title: string; fileName: string; aiAnalysisStatus?: string | null; aiModel?: string | null; transcriptText?: string | null; findings?: Finding[]; visualFrames?: Array<{ timestampSeconds: number; imageUrl: string }>; publishedVideoId?: string | null; publishedVideoUrl?: string | null; outcomeSnapshots?: Array<{ capturedAt: string; views: number; likes: number | null; comments: number | null }> };
 type PlatformInfo = { platform: string; displayName: string; state: string; explanation: string };
 type CreatorMedia = { id: string; platform: string; title?: string | null; caption?: string | null; metrics: Record<string, { value: number | null; available: boolean }> };
-const MAX_BYTES = 2 * 1024 * 1024 * 1024;
-const MULTIPART_THRESHOLD_BYTES = 32 * 1024 * 1024;
-const TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'];
 const API_BASE = __HOOKD_API_BASE__.replace(/\/$/, '');
 
 async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
@@ -22,45 +17,11 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
 }
 
 
-async function transferMultipart(file: File, analysisId: string, workspaceId: string, token: string, setMessage: (message: string) => void): Promise<void> {
-  const base = `/upload-intelligence/workspaces/${workspaceId}/analyses/${analysisId}`;
-  const session = await request<{ partSizeBytes: number; totalParts: number }>(`${base}/multipart`, token, { method: 'POST' });
-  let completed = 0;
-  for (let offset = 1; offset <= session.totalParts; offset += 8) {
-    const partNumbers = Array.from({ length: Math.min(8, session.totalParts - offset + 1) }, (_, index) => offset + index);
-    const plan = await request<{ completed?: boolean; uploadedParts: Array<{ partNumber: number }>; parts: Array<{ partNumber: number; uploadUrl: string }> }>(
-      `${base}/multipart/parts`, token, { method: 'POST', body: JSON.stringify({ partNumbers }) });
-    if (plan.completed) return;
-    completed += plan.uploadedParts.length;
-    let cursor = 0;
-    const workers = Array.from({ length: Math.min(3, plan.parts.length) }, async () => {
-      while (cursor < plan.parts.length) {
-        const part = plan.parts[cursor++];
-        const start = (part.partNumber - 1) * session.partSizeBytes;
-        const end = Math.min(file.size, start + session.partSizeBytes);
-        const response = await fetch(part.uploadUrl, { method: 'PUT', body: file.slice(start, end) });
-        if (!response.ok) throw new Error(`Video part ${part.partNumber} failed (${response.status}). Retry to continue from completed parts.`);
-        completed += 1;
-        setMessage(`Uploading video securely: ${completed}/${session.totalParts} parts completed…`);
-      }
-    });
-    await Promise.all(workers);
-  }
-}
-
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [workspaceId, setWorkspaceId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [tags, setTags] = useState('');
-  const [consent, setConsent] = useState(false);
-  const [aiConsent, setAiConsent] = useState(false);
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
-  const [history, setHistory] = useState<Analysis[]>([]);
   const [platforms, setPlatforms] = useState<PlatformInfo[]>([]);
   const [creatorMedia, setCreatorMedia] = useState<CreatorMedia[]>([]);
   const [creatorIdea, setCreatorIdea] = useState('');
@@ -75,12 +36,8 @@ export default function App() {
   const [mfaSecret, setMfaSecret] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [mfaRecoveryCode, setMfaRecoveryCode] = useState('');
-  const [draftId, setDraftId] = useState('');
-  const [publishedVideoId, setPublishedVideoId] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Sign in to Hookd to access YouTube creator intelligence, niche discovery and channel insights. Video uploads are not part of this release.');
-  const valid = !!file && TYPES.includes(file.type) && file.size > 0 && file.size <= MAX_BYTES;
-  const selectedWorkspace = useMemo(() => session?.workspaces.find(w => w.id === workspaceId), [session, workspaceId]);
 
   useEffect(() => {
     void chrome.storage.session.get(['hookdSession', 'hookdWorkspaceId']).then(saved => {
@@ -109,21 +66,6 @@ export default function App() {
     });
     return () => { active = false; };
   }, [session?.accessToken, workspaceId]);
-
-  const refreshAnalysis = useCallback(async (id: string, token = session?.accessToken, workspace = workspaceId) => {
-    if (!token || !workspace) return;
-    const result = await request<Analysis>(`/upload-intelligence/workspaces/${workspace}/analyses/${id}`, token);
-    setAnalysis(result);
-    return result;
-  }, [session?.accessToken, workspaceId]);
-
-  useEffect(() => {
-    if (!analysis || !session?.accessToken || ['COMPLETED', 'FAILED', 'CANCELLED'].includes(analysis.status)) return;
-    const timer = window.setInterval(() => {
-      void refreshAnalysis(analysis.id).catch(error => setMessage(error instanceof Error ? error.message : 'Could not refresh analysis.'));
-    }, 4000);
-    return () => window.clearInterval(timer);
-  }, [analysis?.id, analysis?.status, refreshAnalysis, session?.accessToken]);
 
   async function finishSession(payload: any) {
     const next: Session = { accessToken: payload.accessToken, user: payload.user, workspaces: payload.workspaces || [] };
@@ -180,9 +122,8 @@ export default function App() {
 
   async function signOut() {
     await chrome.storage.session.clear();
-    setSession(null); setWorkspaceId(''); setAnalysis(null); setFile(null); setPlatforms([]); setCreatorMedia([]);
+    setSession(null); setWorkspaceId(''); setPlatforms([]); setCreatorMedia([]);
     setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null);
-    setConsent(false); setAiConsent(false);
     setMessage('Signed out. Your extension session token was cleared.');
   }
 
@@ -209,100 +150,6 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
-  async function startAnalysis() {
-    if (!session || !selectedWorkspace || !file || !valid || !consent || busy) return;
-    setBusy(true); setAnalysis(null);
-    try {
-      setMessage('Creating a consented analysis record…');
-      const draft = await request<{ id: string }>('/upload-intelligence/workspaces/' + workspaceId + '/analyses', session.accessToken, {
-        method: 'POST', body: JSON.stringify({
-          title: (title.trim() || file.name).slice(0, 200), description: description.trim(), tags: tags.split(',').map(t => t.trim()).filter(Boolean).slice(0, 30),
-          fileName: file.name, mimeType: file.type, fileSizeBytes: file.size, consentToAnalysis: true, consentToAiAnalysis: aiConsent,
-        }),
-      });
-      setDraftId(draft.id);
-      if (file.size > MULTIPART_THRESHOLD_BYTES) {
-        setMessage('Preparing resumable multipart upload to private storage…');
-        await transferMultipart(file, draft.id, workspaceId, session.accessToken, setMessage);
-      } else {
-        setMessage('Requesting a short-lived private upload URL…');
-        const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
-          `/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/upload-url`, session.accessToken, { method: 'POST' });
-        setMessage('Uploading video directly to private storage…');
-        const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
-        if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). Your draft is saved; retry without creating another analysis.`);
-      }
-      setMessage('Verifying the uploaded object and queuing analysis…');
-      const queued = await request<Analysis>(`/upload-intelligence/workspaces/${workspaceId}/analyses/${draft.id}/complete-upload`, session.accessToken, { method: 'POST' });
-      setAnalysis({ ...queued, id: draft.id, title: title.trim() || file.name, fileName: file.name });
-      setDraftId('');
-      setMessage('Upload verified. Hookd is processing the video; this panel will refresh automatically.');
-      await refreshAnalysis(draft.id);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Upload or analysis setup failed.');
-    } finally { setBusy(false); }
-  }
-
-
-  async function retryUpload() {
-    if (!session || !file || !draftId || busy) return;
-    setBusy(true);
-    try {
-      if (file.size > MULTIPART_THRESHOLD_BYTES) {
-        setMessage('Checking saved multipart parts and resuming the interrupted transfer…');
-        await transferMultipart(file, draftId, workspaceId, session.accessToken, setMessage);
-      } else {
-        setMessage('Renewing the short-lived upload authorization for your saved draft…');
-        const authorization = await request<{ uploadUrl: string; headers: Record<string, string> }>(
-          `/upload-intelligence/workspaces/${workspaceId}/analyses/${draftId}/upload-url`, session.accessToken, { method: 'POST' });
-        setMessage('Retrying transfer to private storage…');
-        const upload = await fetch(authorization.uploadUrl, { method: 'PUT', headers: authorization.headers, body: file });
-        if (!upload.ok) throw new Error(`Private storage upload failed (${upload.status}). You can retry again.`);
-      }
-      const queued = await request<Analysis>(`/upload-intelligence/workspaces/${workspaceId}/analyses/${draftId}/complete-upload`, session.accessToken, { method: 'POST' });
-      setAnalysis({ ...queued, id: draftId, title: title.trim() || file.name, fileName: file.name });
-      setDraftId('');
-      setMessage('Upload verified. Hookd is processing your saved analysis.');
-      await refreshAnalysis(draftId);
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Upload retry failed.'); }
-    finally { setBusy(false); }
-  }
-
-  async function sendFindingFeedback(findingId: string, action: 'ACCEPTED' | 'REJECTED') {
-    if (!session || !analysis) return;
-    try {
-      await request(`/upload-intelligence/workspaces/${workspaceId}/analyses/${analysis.id}/findings/${findingId}/feedback`, session.accessToken, {
-        method: 'POST', body: JSON.stringify({ action }),
-      });
-      setMessage(action === 'ACCEPTED' ? 'Recommendation marked as useful.' : 'Recommendation marked as not useful.');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not save feedback.'); }
-  }
-
-  async function captureOutcome() {
-    if (!session || !analysis || !publishedVideoId.trim()) return;
-    setBusy(true);
-    try {
-      await request(`/upload-intelligence/workspaces/${workspaceId}/analyses/${analysis.id}/outcome`, session.accessToken, {
-        method: 'POST', body: JSON.stringify({ publishedVideoId: publishedVideoId.trim() }),
-      });
-      await refreshAnalysis(analysis.id);
-      setPublishedVideoId('');
-      setMessage('Latest public YouTube performance snapshot saved.');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not capture published outcome.'); }
-    finally { setBusy(false); }
-  }
-
-  async function cancelAnalysis() {
-    if (!analysis || !session) return;
-    setBusy(true);
-    try {
-      await request(`/upload-intelligence/workspaces/${workspaceId}/analyses/${analysis.id}/cancel`, session.accessToken, { method: 'POST' });
-      await refreshAnalysis(analysis.id);
-      setMessage('Cancellation requested.');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Cancellation failed.'); }
-    finally { setBusy(false); }
-  }
-
   const buttonStyle = { width: '100%', marginTop: 12, padding: 11, border: 0, borderRadius: 8, background: '#2878e8', color: 'white', fontWeight: 700, cursor: 'pointer' as const };
   const inputStyle = { boxSizing: 'border-box' as const, width: '100%', padding: 9, marginTop: 6, borderRadius: 6, border: '1px solid #34445f', background: '#111d30', color: '#e8efff' };
   return (
@@ -327,7 +174,7 @@ export default function App() {
           <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
         </div>
         <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Workspace
-          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setAnalysis(null); setDraftId(''); setCreatorStrategy(null); }} style={inputStyle}>
+          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setCreatorStrategy(null); }} style={inputStyle}>
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
@@ -342,7 +189,7 @@ export default function App() {
               {['VIEWS', 'LIKES', 'COMMENTS'].map(key => key.toLowerCase() + ': ' + (item.metrics[key]?.available ? String(item.metrics[key].value) : 'Unavailable')).join(' · ')}
             </p>
           </div>)}
-          {!creatorMedia.length && <p style={{ color: '#7f91aa', fontSize: 10 }}>No synced media yet. Connect and sync accounts in the Hookd dashboard.</p>}
+          {!creatorMedia.length && <p style={{ color: '#7f91aa', fontSize: 10 }}>No synced YouTube media yet. Connect and sync your channel in the Hookd dashboard.</p>}
         </section>
         <section style={{ marginTop: 12, padding: 10, border: '1px solid #34445f', borderRadius: 8 }}>
           <strong style={{ fontSize: 12 }}>Creator strategy</strong>
