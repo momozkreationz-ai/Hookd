@@ -122,3 +122,33 @@ test('non-YouTube published links are not matched to workspace YouTube videos', 
   const [item] = await service.list('user-1', 'workspace-1');
   assert.equal(item.performance.status, 'NOT_YOUTUBE_LINK');
 });
+
+test('experiment learning insights require three reviewed measured experiments in the same pillar and format', async () => {
+  const videoIds = ['aaaaaaa0001', 'aaaaaaa0002', 'aaaaaaa0003'];
+  const videos = videoIds.map((platformId, index) => ({
+    platformId, title: 'Measured video ' + index,
+    snapshots: [
+      { capturedAt: new Date('2026-12-17T12:00:00.000Z'), viewCount: BigInt(1000 + index * 100), likeCount: BigInt(100 + index * 10), commentCount: BigInt(10 + index) },
+      { capturedAt: new Date('2026-12-17T10:00:00.000Z'), viewCount: 500n, likeCount: 50n, commentCount: 5n },
+    ],
+  }));
+  const { service } = fixture('OWNER', videos);
+  for (let index = 0; index < 3; index++) {
+    await service.create('user-1', 'workspace-1', {
+      workingTitle: 'Experiment ' + index, pillar: 'Education', format: 'Tutorial',
+      rationale: 'Test evidence', evidenceStatus: 'public_market_sample', experimentPriority: 70,
+    });
+    await service.update('user-1', 'workspace-1', 'experiment-1', {
+      status: 'REVIEWED', publishedUrl: 'https://youtu.be/' + videoIds[index],
+      outcomeNote: index === 0 ? 'Audience requested part two' : '',
+    });
+    const item = service;
+    void item;
+  }
+  const insights = await service.insights('user-1', 'workspace-1');
+  assert.equal(insights.reviewedExperiments, 3);
+  assert.equal(insights.experimentsWithMeasuredPerformance, 3);
+  assert.equal(insights.patterns.length, 1);
+  assert.equal(insights.patterns[0].sampleSize, 3);
+  assert.equal(insights.patterns[0].medianObservedChangePerHour.views, 275);
+});
