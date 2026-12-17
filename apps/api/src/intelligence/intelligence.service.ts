@@ -245,10 +245,10 @@ export class IntelligenceService {
       const marketChannelCount = marketSignal?.currentChannelCount ?? publicChannels.size;
       const titlePatterns = matchingPublicVideos.map(video => {
         const title = video.title.toLowerCase();
-        if (/^how to\\b|\\bhow to\\b/.test(title)) return 'how-to';
-        if (/\\?$/.test(title)) return 'question';
-        if (/\\b(top|best|\d+ ways|\d+ tips|\d+ ideas)\\b/.test(title)) return 'listicle';
-        if (/\\b(review|vs\\.?|comparison)\\b/.test(title)) return 'comparison';
+        if (/^how to\b|\bhow to\b/.test(title)) return 'how-to';
+        if (/\?$/.test(title)) return 'question';
+        if (/\b(top|best|\d+ ways|\d+ tips|\d+ ideas)\b/.test(title)) return 'listicle';
+        if (/\b(review|vs\\.?|comparison)\b/.test(title)) return 'comparison';
         return 'explainer / other';
       });
       const patternCounts = titlePatterns.reduce<Record<string, number>>((counts, pattern) => {
