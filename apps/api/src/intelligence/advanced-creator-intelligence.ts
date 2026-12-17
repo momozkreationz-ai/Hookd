@@ -3,7 +3,7 @@ type TopicSignal = { topic: string; status?: string; currentVideoCount?: number;
 type Benchmark = { channelId?: string; title?: string; role?: string; subscribers?: number | null; sampleSize?: number; medianViewsPerDay?: number; medianEngagementRate?: number | null; freshness?: string | null };
 
 const STOP = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','content','creator','channel','video','videos','people','help']);
-const words = (value: string) => [...new Set(value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(word => word.length > 2 && !STOP.has(word) && !/^\d+$/.test(word)))];
+const words = (value: string) => [...new Set(value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\\s]/g, ' ').split(/\\s+/).filter(word => word.length > 2 && !STOP.has(word) && !/^\\d+$/.test(word)))];
 
 export function buildAdvancedCreatorIntelligence(input: {
   briefKeywords: string[];
@@ -43,6 +43,16 @@ export function buildAdvancedCreatorIntelligence(input: {
   }).filter(topic => topic.overlapTerms.length > 0)
     .sort((a,b) => (b.publishingChange ?? -1) - (a.publishingChange ?? -1)).slice(0, 8);
 
+  const publicEvidence = {
+    source: 'WORKSPACE_CACHED_PUBLIC_YOUTUBE_RESEARCH',
+    publicChannelCandidates: input.competitors.length,
+    comparableCreatorsWithTopicOverlap: comparableCreators.filter(creator => creator.matchedTerms.length > 0).length,
+    matchingMarketTopicSignals: topicSignals.length,
+    hasPublicCompetitorEvidence: input.competitors.length > 0,
+    hasMatchingPublicMarketSignals: topicSignals.length > 0,
+    interpretation: 'Public search candidates and sampled publishing activity provide market context, not verified direct competition, audience demand, or a forecast.',
+  };
+
   const own = input.benchmarks.find(row => row.role === 'workspace_channel');
   const peers = input.benchmarks.filter(row => row.role !== 'workspace_channel' && Number.isFinite(row.medianViewsPerDay));
   const peerValues = peers.map(row => row.medianViewsPerDay ?? 0).filter(value => value > 0).sort((a,b)=>a-b);
@@ -60,13 +70,14 @@ export function buildAdvancedCreatorIntelligence(input: {
 
   const evidenceGaps: string[] = [];
   if (!input.competitors.length) evidenceGaps.push('Run public creator discovery to identify a relevant comparison cohort.');
+  else if (!publicEvidence.comparableCreatorsWithTopicOverlap) evidenceGaps.push('Public creators were found, but their sampled metadata has no clear overlap with this brief.');
   if (!input.marketTopics.length) evidenceGaps.push('Run market-trend research to compare equal-length public publishing windows.');
-  if (!input.benchmarks.length) evidenceGaps.push('Run benchmarking to compare public recent-video samples.');
-  if (!own) evidenceGaps.push('No connected-channel benchmark is available; first-time creator guidance remains profile-based.');
+  if (!input.benchmarks.length) evidenceGaps.push('Run benchmarking to compare public recent-video samples; benchmarking remains unavailable until a channel or suitable public cohort is available.');
+  if (!own) evidenceGaps.push('No connected-channel benchmark is available; personal channel performance remains unknown.');
   if (!topicSignals.length && input.marketTopics.length) evidenceGaps.push('The sampled market topics do not yet overlap clearly with this creator brief.');
 
   const recommendedExperiments = topicSignals.slice(0, 3).map(topic => ({
-    topic: topic.topic, experiment: `Publish one focused ${topic.topic} video and compare its response with your recent channel baseline.`,
+    topic: topic.topic, experiment: `Test one focused ${topic.topic} video for the intended audience, then compare first-party response after a consistent observation period.`,
     evidence: topic.signal, sampleSize: topic.currentVideoCount,
     guardrail: 'A small public publishing signal is a reason to test, not a growth or demand forecast.',
   }));
@@ -80,6 +91,7 @@ export function buildAdvancedCreatorIntelligence(input: {
   return {
     status: input.competitors.length || input.marketTopics.length || input.benchmarks.length ? 'PARTIAL_MARKET_EVIDENCE' : 'CREATOR_BRIEF_ONLY',
     nicheFocus: { primary: input.classification.primary ?? null, focusTerms: [...focusTerms].slice(0, 12) },
+    publicEvidence,
     comparableCreators,
     topicSignals,
     benchmarkSummary,
