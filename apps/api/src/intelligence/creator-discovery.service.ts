@@ -275,7 +275,7 @@ export class CreatorDiscoveryService {
     const publicVideos = trendPayload?.cacheVersion === 4 && Array.isArray(trendPayload.topVideos) ? trendPayload.topVideos : [];
     const cleanQuery = query.trim().slice(0, 120).toLowerCase();
     const matches = (value: string, topic: string) => {
-      const normalized = value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+      const normalized = value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
       return normalized.includes(topic.toLowerCase());
     };
     const filteredTopics = topics.filter(item => {
