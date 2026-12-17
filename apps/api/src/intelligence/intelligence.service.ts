@@ -137,7 +137,7 @@ export class IntelligenceService {
       baselineDailyViews: Math.round(baseline), baselineSampleSize: observedSampleSize,
       proxyOnlyVideos: proxySampleSize, insufficientSnapshotIntervals: insufficientIntervalSampleSize, confidence, medianAbsoluteDeviation: Number(mad.toFixed(2)), count: results.length,
       items: results.map(video => ({
-        ...video, publishedAt: video.publishedAt?.toISOString() ?? null,
+        ...video, publishedAt: video.publishedAt?.toISOString() ?? null, confidence,
         explanation: video.outlierClass === 'STRONG_OUTLIER'
           ? 'Exceptional observed view velocity versus this channel’s median and robust spread.'
           : 'At least twice the channel median observed view velocity and above the robust deviation threshold.',
