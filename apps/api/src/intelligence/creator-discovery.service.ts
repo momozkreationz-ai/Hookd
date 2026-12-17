@@ -505,7 +505,12 @@ export class CreatorDiscoveryService {
       const sorted = values.filter(Number.isFinite).sort((a,b) => a-b);
       if (!sorted.length) return null;
       const middle = Math.floor(sorted.length / 2);
-      return Number((sorted.length % 2 ? sorted[middle] : ((sorted[middle - 1] + sorted[middle]) / 2)).toFixed(2));
+      const middleValue = sorted[middle];
+      if (middleValue === undefined) return null;
+      if (sorted.length % 2 === 1) return Number(middleValue.toFixed(2));
+      const lowerValue = sorted[middle - 1];
+      if (lowerValue === undefined) return null;
+      return Number(((lowerValue + middleValue) / 2).toFixed(2));
     };
     const formats = [...groups.entries()].map(([format, rows]) => {
       const velocity = rows.map(row => row.viewsPerDayProxy).filter(value => typeof value === 'number' && Number.isFinite(value));
