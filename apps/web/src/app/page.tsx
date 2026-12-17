@@ -62,7 +62,7 @@ export default function Home(){
     {platformAccounts.length===0 ? <Empty text="No TikTok or Instagram accounts are connected to this workspace yet. YouTube connections remain managed in Overview."/> : platformAccounts.map(account => (
      <div className="saved-row" key={account.id}>
       <div><b>{account.displayName||account.username||account.platform}</b><small>{account.platform} · {account.username||"Creator account"}{account.lastSyncedAt?" · Synced "+new Date(account.lastSyncedAt).toLocaleString():" · Not synced yet"}</small></div>
-      {canManagePlatforms&&<div className="platform-account-actions"><button className="text-button" disabled={busy} onClick={()=>syncPlatform(account.id)}>Sync media</button><button className="remove" disabled={busy} onClick={()=>disconnectPlatform(account.id)}>Disconnect</button><button className="remove" disabled={busy} onClick={()=>deletePlatformData(account.id)}>Delete data</button></div>}
+      {canManagePlatforms&&<div className="platform-account-actions"><button className="remove" disabled={busy} onClick={()=>disconnectPlatform(account.id)}>Disconnect</button><button className="remove" disabled={busy} onClick={()=>deletePlatformData(account.id)}>Delete data</button></div>}
      </div>
     ))}
    </div>
