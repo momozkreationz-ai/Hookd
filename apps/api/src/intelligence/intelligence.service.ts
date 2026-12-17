@@ -211,11 +211,14 @@ export class IntelligenceService {
         orderBy: { collectedAt: 'desc' },
       }),
     ]);
+    type MarketTopic = { topic: string; currentVideoCount?: number; currentChannelCount?: number; previousVideoCount?: number; publishingChange?: number | null; status?: string; exampleTitles?: string[] };
+    type PublicSample = { videoId: string; channelId: string; channelTitle: string; title: string; views: number; viewsPerDayProxy: number; engagementRate: number | null; durationSeconds: number | null };
     const researchResult = research?.result as { candidates?: Array<{ channelId: string; title: string; description: string }> } | undefined;
-    const trendResult = trendResearch?.result as { cacheVersion?: number; topics?: Array<{ topic: string; topicType?: string; currentVideoCount?: number; currentChannelCount?: number; publishingChange?: number | null; status?: string }> } | undefined;
-    const hasCurrentTrendResearch = trendResult?.cacheVersion === 4;
+    const trendResult = trendResearch?.result as { cacheVersion?: number; topics?: MarketTopic[]; topVideos?: PublicSample[]; sampledVideoCount?: number; cohortSize?: number; coverage?: string } | undefined;
+    const hasCurrentTrendResearch = trendResult?.cacheVersion === 4 && Array.isArray(trendResult.topVideos);
     const competitors = researchResult?.candidates ?? [];
     const marketTopics = hasCurrentTrendResearch ? trendResult?.topics ?? [] : [];
+    const publicVideos = hasCurrentTrendResearch ? trendResult?.topVideos ?? [] : [];
     const groups = new Map<string, { count: number; totalViews: number; viewsPerDay: number[]; observedVelocities: number[]; examples: string[]; sourceRefs: string[] }>();
     for (const video of videos) {
       for (const topic of new Set([...topicTerms(video.title), ...video.tags.flatMap(topicTerms)])) {
@@ -230,55 +233,107 @@ export class IntelligenceService {
       }
     }
     const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
+    const medianNumber = (values: number[]) => median(values);
     const ranked = [...groups.entries()].filter(([, value]) => value.count >= 2).map(([topic, value]) => {
       const matchingCompetitors = competitors.filter(candidate => topicTerms(`${candidate.title} ${candidate.description}`).includes(topic));
       const marketSignal = marketTopics.find(item => item.topic === topic);
-      const medianObservedVelocity = value.observedVelocities.length ? median(value.observedVelocities) : null;
+      const matchingPublicVideos = publicVideos.filter(video => topicTerms(video.title).includes(topic));
+      const publicChannels = new Set(matchingPublicVideos.map(video => video.channelId));
+      const medianObservedVelocity = value.observedVelocities.length ? medianNumber(value.observedVelocities) : null;
       const relativeObservedVelocity = medianObservedVelocity !== null && baseline > 0 ? medianObservedVelocity / baseline : null;
+      const marketVideoCount = marketSignal?.currentVideoCount ?? matchingPublicVideos.length;
+      const marketChannelCount = marketSignal?.currentChannelCount ?? publicChannels.size;
+      const titlePatterns = matchingPublicVideos.map(video => {
+        const title = video.title.toLowerCase();
+        if (/^how to\\b|\\bhow to\\b/.test(title)) return 'how-to';
+        if (/\\?$/.test(title)) return 'question';
+        if (/\\b(top|best|\d+ ways|\d+ tips|\d+ ideas)\\b/.test(title)) return 'listicle';
+        if (/\\b(review|vs\\.?|comparison)\\b/.test(title)) return 'comparison';
+        return 'explainer / other';
+      });
+      const patternCounts = titlePatterns.reduce<Record<string, number>>((counts, pattern) => {
+        counts[pattern] = (counts[pattern] ?? 0) + 1;
+        return counts;
+      }, {});
+      const leadingPattern = Object.entries(patternCounts).sort((a, b) => b[1] - a[1])[0];
+      const distinctPatterns = Object.keys(patternCounts).length;
       const scoreComponents = {
+        marketActivity: hasCurrentTrendResearch
+          ? Number(clamp((Math.min(marketVideoCount, 10) / 10) * 15 + (Math.min(marketChannelCount, 5) / 5) * 10, 25).toFixed(1)) : null,
         observedPerformance: relativeObservedVelocity !== null && value.observedVelocities.length >= 2
-          ? Number(clamp((relativeObservedVelocity / 3) * 35, 35).toFixed(1)) : null,
+          ? Number(clamp((relativeObservedVelocity / 3) * 25, 25).toFixed(1)) : null,
         repeatCoverage: Number(clamp((value.count / 5) * 15, 15).toFixed(1)),
-        connectedSampleCoverage: Number(clamp((videos.length / 25) * 15, 15).toFixed(1)),
-        publicCompetitorEvidence: research
-          ? Number(clamp(competitors.length ? matchingCompetitors.length / competitors.length * 15 : 0, 15).toFixed(1)) : null,
-        marketTrendEvidence: hasCurrentTrendResearch
-          ? Number(clamp(((marketSignal?.currentVideoCount ?? 0) / 10) * 10 + ((marketSignal?.currentChannelCount ?? 0) / 5) * 10, 20).toFixed(1)) : null,
+        competitionHeadroom: hasCurrentTrendResearch
+          ? Number(clamp((1 - Math.min(1, marketChannelCount / Math.max(3, trendResult?.cohortSize ?? 1))) * 15, 15).toFixed(1)) : null,
+        packagingEvidence: matchingPublicVideos.length
+          ? Number(clamp((Math.min(matchingPublicVideos.length, 5) / 5) * 10 + (distinctPatterns > 1 ? 5 : 2), 15).toFixed(1)) : null,
       };
       const availableScore = Object.values(scoreComponents).filter((score): score is number => score !== null);
       const opportunityScore = Number(availableScore.reduce((sum, score) => sum + score, 0).toFixed(1));
-      const availableWeight = (scoreComponents.observedPerformance === null ? 0 : 35) + 15 + 15 +
-        (scoreComponents.publicCompetitorEvidence === null ? 0 : 15) + (scoreComponents.marketTrendEvidence === null ? 0 : 20);
-      const evidenceCoverage = Number(availableWeight.toFixed(0));
+      const maximumAvailable = (scoreComponents.marketActivity === null ? 0 : 25) +
+        (scoreComponents.observedPerformance === null ? 0 : 25) + 15 +
+        (scoreComponents.competitionHeadroom === null ? 0 : 15) +
+        (scoreComponents.packagingEvidence === null ? 0 : 15);
+      const evidenceCoverage = Math.round(maximumAvailable);
+      const confidence = evidenceCoverage >= 80 && videos.length >= 20 && value.count >= 3 &&
+        (matchingPublicVideos.length >= 3 || value.observedVelocities.length >= 5) ? 'high'
+        : evidenceCoverage >= 60 && videos.length >= 10 && value.count >= 3 ? 'medium' : 'low';
+      const competitionLevel = marketChannelCount >= 4 ? 'high' : marketChannelCount >= 2 ? 'moderate' : marketChannelCount === 1 ? 'limited_sample' : 'not_observed';
+      const rationaleParts = [
+        marketSignal ? `sampled publishing: ${marketVideoCount} recent videos across ${marketChannelCount} channels` : 'no current public market-topic sample',
+        relativeObservedVelocity === null ? 'no comparable observed channel velocity' : `observed channel velocity ${relativeObservedVelocity.toFixed(2)}× its median baseline`,
+        matchingPublicVideos.length ? `${matchingPublicVideos.length} matching public video examples` : 'no matching public video examples in the current sample',
+      ];
       return {
         topic, topicType: topic.includes(' ') ? 'phrase' : 'keyword',
         videoCount: value.count, averageViews: Math.round(value.totalViews / value.count),
-        medianLifetimeViewsPerDayProxy: Number(median(value.viewsPerDay).toFixed(2)),
+        medianLifetimeViewsPerDayProxy: Number(medianNumber(value.viewsPerDay).toFixed(2)),
         observedVelocitySampleSize: value.observedVelocities.length,
         medianObservedViewsPerDay: medianObservedVelocity === null ? null : Number(medianObservedVelocity.toFixed(2)),
         relativeToChannelBaseline: relativeObservedVelocity === null ? null : Number(relativeObservedVelocity.toFixed(2)),
         exampleTitles: value.examples,
-        evidence: { source: 'workspace_connected_channel', videoPlatformIds: value.sourceRefs,
+        publicVideoExamples: matchingPublicVideos.slice(0, 5).map(video => ({
+          videoId: video.videoId, title: video.title, channelTitle: video.channelTitle,
+          views: video.views, viewsPerDayProxy: video.viewsPerDayProxy,
+          engagementRate: video.engagementRate, durationSeconds: video.durationSeconds,
+        })),
+        packagingInsight: leadingPattern ? {
+          leadingTitlePattern: leadingPattern[0], matchingSampleSize: matchingPublicVideos.length,
+          patternSharePercent: Math.round((leadingPattern[1] / titlePatterns.length) * 100),
+          patternVariety: distinctPatterns,
+        } : null,
+        competition: { sampledChannels: marketChannelCount, sampledVideos: marketVideoCount, level: competitionLevel,
+          matchingPublicCandidateChannels: matchingCompetitors.length },
+        evidence: { source: 'connected_channel_plus_cached_public_youtube_sample', videoPlatformIds: value.sourceRefs,
           competitorResearchId: research?.id ?? null, competitorCandidatesObserved: competitors.length,
-          matchingPublicCandidates: matchingCompetitors.length, marketTrendResearchId: hasCurrentTrendResearch ? trendResearch?.id ?? null : null,
+          marketTrendResearchId: hasCurrentTrendResearch ? trendResearch?.id ?? null : null,
           marketTrendSignal: marketSignal ? { currentVideoCount: marketSignal.currentVideoCount ?? 0,
             currentChannelCount: marketSignal.currentChannelCount ?? 0, publishingChange: marketSignal.publishingChange ?? null,
-            status: marketSignal.status ?? 'observed' } : null },
+            status: marketSignal.status ?? 'observed' } : null,
+          matchingPublicVideoCount: matchingPublicVideos.length, sampledPublicChannelCount: publicChannels.size },
         scoreComponents, opportunityScore, evidenceCoveragePercent: evidenceCoverage,
-        rationale: 'Ranks content hypotheses using repeated coverage, connected-channel performance when comparable snapshots exist, and sampled public market signals when available. It does not estimate search demand or prove a market gap.',
-        confidence: evidenceCoverage >= 80 && videos.length >= 20 && value.count >= 3 ? 'medium' : 'low',
+        rationale: rationaleParts.join('; ') + '.',
+        confidence,
       };
     }).sort((a, b) => b.opportunityScore - a.opportunityScore || b.evidenceCoveragePercent - a.evidenceCoveragePercent).slice(0, 20);
     return {
       sampleSize: videos.length, observedVelocitySampleSize: observedSampleSize,
-      competitorSampleSize: competitors.length, marketTrendSampleSize: marketTopics.length, opportunities: ranked,
-      scoring: { maximum: 100, components: ['observedPerformance','repeatCoverage','connectedSampleCoverage','publicCompetitorEvidence','marketTrendEvidence'],
-        note: 'Unavailable evidence components are omitted rather than treated as zero. Evidence coverage shows how much of the 100-point score could be assessed; scores are prioritization heuristics, not probabilities.' },
+      competitorSampleSize: competitors.length, marketTrendSampleSize: marketTopics.length,
+      publicVideoSampleSize: publicVideos.length, opportunities: ranked,
+      scoring: { maximum: 100, components: [
+        { key: 'marketActivity', weight: 25, description: 'Recent public video and distinct-channel coverage for the topic.' },
+        { key: 'observedPerformance', weight: 25, description: 'Observed snapshot-to-snapshot performance relative to this channel median; requires at least two topic videos with comparable observations.' },
+        { key: 'repeatCoverage', weight: 15, description: 'Repeated topic coverage in the connected channel.' },
+        { key: 'competitionHeadroom', weight: 15, description: 'A cautious sample-based competition context signal; low observed coverage is not proof of an open market.' },
+        { key: 'packagingEvidence', weight: 15, description: 'Number and variety of matching public video title patterns.' },
+      ], note: 'Scores are transparent prioritization heuristics, not probabilities. Unavailable components are omitted; evidence coverage shows the maximum points assessable from available data. Market activity is publishing coverage, not search volume or audience demand.' },
       evidenceFreshness: { competitors: research?.collectedAt.toISOString() ?? null, marketTrends: hasCurrentTrendResearch ? trendResearch?.collectedAt.toISOString() ?? null : null },
-      limitations: ['Uses this connected channel and sampled public YouTube title/description data when available.',
-        'Public channel titles and descriptions are weak evidence of topic coverage; absence of a match does not mean absence of competition.',
-        'A low video count is not proof of unmet audience demand. YouTube Data API does not provide search-volume estimates in this workflow.',
-        'Scores are prioritization heuristics, not probabilities or causal estimates.'],
+      limitations: ['Uses the connected channel and a bounded, relevance-ranked public YouTube sample; it is not a complete market inventory.',
+        'YouTube Data API title samples do not provide search volume, impressions, click-through rate, retention, audience intent, or competitor revenue.',
+        'Low observed competition may mean the sample missed relevant creators; it is not proof of an underserved market.',
+        'Views/day is an age-adjusted lifetime proxy and is never presented as current momentum.',
+        'Title-pattern insights describe sampled packaging only and do not establish that a title format caused performance.',
+        'Scores are prioritization heuristics, not probabilities, forecasts, or causal estimates.'],
     };
   }
 
