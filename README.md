@@ -47,6 +47,6 @@ Core data infrastructure is PostgreSQL with pgvector. Redis/BullMQ is used only 
 
 ## Project status
 
-The YouTube data, creator discovery, audience/growth, competitor research, and advanced intelligence foundations are present. Creator video ingestion and secondary-platform connections are disabled; historical schema is preserved non-destructively. Phase 17 adds quota-aware research caching, incremental upload-playlist scanning, and metric-snapshot deduplication. Phase 18 strengthens channel-relative outlier detection by separating observed velocity from lifetime-view proxies and requiring a minimum comparable sample. Development continues independently of hosting and deployment.
+The YouTube data, creator discovery, audience/growth, competitor research, and advanced intelligence foundations are present. Creator video ingestion and secondary-platform connections are disabled; historical schema is preserved non-destructively. Phase 17 adds quota-aware research caching, incremental upload-playlist scanning, and metric-snapshot deduplication. Phase 18 strengthens channel-relative outlier detection by separating observed velocity from lifetime-view proxies and requiring a minimum comparable sample. Phase 19 adds a 24-hour freshness window so manual syncs do not repeatedly fetch recently refreshed videos. Development continues independently of hosting and deployment.
 
 See the Phase 16 architecture audit at docs/engineering/PHASE-16-YOUTUBE-FIRST-MEDIA-FREE-REALIGNMENT.md and the engineering implementation plan at docs/engineering/IMPLEMENTATION-PLAN.md.
