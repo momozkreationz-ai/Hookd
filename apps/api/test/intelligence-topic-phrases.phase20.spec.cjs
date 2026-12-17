@@ -8,7 +8,7 @@ const previousAt = new Date('2026-12-15T00:00:00.000Z');
 function makeVideo(id, title, delta = 100) {
   return {
     id, platformId: id, title, publishedAt: new Date('2026-12-10T00:00:00.000Z'),
-    tags: ['small business', 'video editing'], thumbnailUrl: null,
+    tags: ['small business'], thumbnailUrl: null,
     snapshots: [
       { capturedAt: latestAt, viewCount: 1000n + BigInt(delta), likeCount: 40n, commentCount: 4n },
       { capturedAt: previousAt, viewCount: 1000n, likeCount: 30n, commentCount: 3n },
