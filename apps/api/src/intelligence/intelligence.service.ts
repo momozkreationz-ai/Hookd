@@ -28,6 +28,20 @@ const median = (values: number[]) => {
 const safeNumber = (value: bigint | null | undefined) => value === null || value === undefined ? null : Number(value);
 const tokens = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ')
   .split(/\s+/).filter(word => word.length >= 3 && !STOP_WORDS.has(word) && !/^\d+$/.test(word));
+const topicTerms = (value: string) => {
+  const words = value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const valid = (word: string) => word.length >= 3 && !STOP_WORDS.has(word) && !/^\d+$/.test(word);
+  const result = new Set<string>();
+  for (let index = 0; index < words.length; index++) {
+    const current = words[index];
+    if (!current || !valid(current)) continue;
+    result.add(current);
+    const next = words[index + 1];
+    if (next && valid(next)) result.add(current + ' ' + next);
+  }
+  return [...result];
+};
+
 
 @Injectable()
 export class IntelligenceService {
@@ -148,75 +162,122 @@ export class IntelligenceService {
   }
 
   async topics(userId: string, workspaceId: string) {
-    const { videos } = await this.load(userId, workspaceId);
-    const groups = new Map<string, { count: number; totalViews: number; weightedViews: number; titles: string[] }>();
+    const { videos, baseline, observedSampleSize } = await this.load(userId, workspaceId);
+    const groups = new Map<string, { count: number; totalViews: number; viewsPerDay: number[]; observedVelocities: number[]; titles: string[]; sourceRefs: string[] }>();
     for (const video of videos) {
-      const words = new Set([...tokens(video.title), ...video.tags.flatMap(tokens)]);
-      for (const word of words) {
-        const group = groups.get(word) ?? { count: 0, totalViews: 0, weightedViews: 0, titles: [] };
-        group.count += 1; group.totalViews += video.views;
-        group.weightedViews += video.views * Math.min(video.outlierScore || 1, 5);
+      const phrases = new Set([...topicTerms(video.title), ...video.tags.flatMap(topicTerms)]);
+      for (const topic of phrases) {
+        const group = groups.get(topic) ?? { count: 0, totalViews: 0, viewsPerDay: [], observedVelocities: [], titles: [], sourceRefs: [] };
+        group.count += 1;
+        group.totalViews += video.views;
+        group.viewsPerDay.push(video.viewsPerDay);
+        if (video.measurementBasis === 'OBSERVED_SNAPSHOT_DELTA') group.observedVelocities.push(video.velocityPerDay);
         if (group.titles.length < 3) group.titles.push(video.title);
-        groups.set(word, group);
+        if (group.sourceRefs.length < 10) group.sourceRefs.push(video.platformId);
+        groups.set(topic, group);
       }
     }
+    const items = [...groups.entries()].map(([topic, data]) => {
+      const medianObservedVelocity = data.observedVelocities.length ? median(data.observedVelocities) : null;
+      const relativeObservedVelocity = medianObservedVelocity !== null && baseline > 0 ? Number((medianObservedVelocity / baseline).toFixed(2)) : null;
+      return {
+        topic, topicType: topic.includes(' ') ? 'phrase' : 'keyword',
+        videoCount: data.count, averageViews: Math.round(data.totalViews / data.count),
+        medianLifetimeViewsPerDayProxy: Number(median(data.viewsPerDay).toFixed(2)),
+        observedVelocitySampleSize: data.observedVelocities.length,
+        medianObservedViewsPerDay: medianObservedVelocity === null ? null : Number(medianObservedVelocity.toFixed(2)),
+        relativeToChannelBaseline: relativeObservedVelocity,
+        performanceEvidence: relativeObservedVelocity === null ? 'INSUFFICIENT_OBSERVED_SNAPSHOTS' : 'OBSERVED_SNAPSHOT_VELOCITY',
+        exampleTitles: data.titles, sourceVideoIds: data.sourceRefs,
+      };
+    }).sort((a, b) => (b.relativeToChannelBaseline ?? -1) - (a.relativeToChannelBaseline ?? -1) || b.videoCount - a.videoCount).slice(0, 40);
     return {
-      sampleSize: videos.length,
-      items: [...groups.entries()].map(([topic, data]) => ({
-        topic, videoCount: data.count, averageViews: Math.round(data.totalViews / data.count),
-        performanceIndex: videos.length ? Number((data.weightedViews / Math.max(1, data.totalViews)).toFixed(2)) : 0,
-        exampleTitles: data.titles,
-      })).sort((a, b) => b.performanceIndex * Math.log2(b.videoCount + 1) - a.performanceIndex * Math.log2(a.videoCount + 1)).slice(0, 30),
-      methodology: 'Topics are lightweight keyword clusters from titles and tags. Treat them as discovery hints; semantic clustering and cross-channel demand analysis are planned for later iterations.',
+      sampleSize: videos.length, observedVelocitySampleSize: observedSampleSize,
+      channelBaselineDailyViews: baseline > 0 ? Math.round(baseline) : null, items,
+      methodology: 'Topics include individual keywords and adjacent two-word phrases from titles and tags. Lifetime views/day is shown only as an age-adjusted proxy; observed snapshot velocity is reported separately and compared only when timestamped observations exist.',
+      limitations: ['Phrase extraction is lexical and does not infer synonyms or search volume.', 'Lifetime views/day is not current velocity and is never combined with observed snapshot-to-snapshot velocity.', 'Topics are discovery hints from the connected channel, not proof of audience demand.'],
     };
   }
 
   async opportunities(userId: string, workspaceId: string) {
-    const { videos } = await this.load(userId, workspaceId);
-    const research = await this.prisma.creatorResearchRecord.findFirst({
-      where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } },
-      orderBy: { collectedAt: 'desc' },
-    });
+    const { videos, baseline, observedSampleSize } = await this.load(userId, workspaceId);
+    const [research, trendResearch] = await Promise.all([
+      this.prisma.creatorResearchRecord.findFirst({
+        where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } },
+        orderBy: { collectedAt: 'desc' },
+      }),
+      this.prisma.creatorResearchRecord.findFirst({
+        where: { workspaceId, researchType: 'MARKET_TRENDS', expiresAt: { gt: new Date() } },
+        orderBy: { collectedAt: 'desc' },
+      }),
+    ]);
     const researchResult = research?.result as { candidates?: Array<{ channelId: string; title: string; description: string }> } | undefined;
+    const trendResult = trendResearch?.result as { cacheVersion?: number; topics?: Array<{ topic: string; topicType?: string; currentVideoCount?: number; currentChannelCount?: number; publishingChange?: number | null; status?: string }> } | undefined;
+    const hasCurrentTrendResearch = trendResult?.cacheVersion === 3;
     const competitors = researchResult?.candidates ?? [];
-    const groups = new Map<string, { count: number; totalViews: number; outlierTotal: number; examples: string[]; sourceRefs: string[] }>();
+    const marketTopics = hasCurrentTrendResearch ? trendResult?.topics ?? [] : [];
+    const groups = new Map<string, { count: number; totalViews: number; viewsPerDay: number[]; observedVelocities: number[]; examples: string[]; sourceRefs: string[] }>();
     for (const video of videos) {
-      for (const word of new Set([...tokens(video.title), ...video.tags.flatMap(tokens)])) {
-        const group = groups.get(word) ?? { count: 0, totalViews: 0, outlierTotal: 0, examples: [], sourceRefs: [] };
-        group.count += 1; group.totalViews += video.views; group.outlierTotal += video.outlierScore;
+      for (const topic of new Set([...topicTerms(video.title), ...video.tags.flatMap(topicTerms)])) {
+        const group = groups.get(topic) ?? { count: 0, totalViews: 0, viewsPerDay: [], observedVelocities: [], examples: [], sourceRefs: [] };
+        group.count += 1;
+        group.totalViews += video.views;
+        group.viewsPerDay.push(video.viewsPerDay);
+        if (video.measurementBasis === 'OBSERVED_SNAPSHOT_DELTA') group.observedVelocities.push(video.velocityPerDay);
         if (group.examples.length < 3) group.examples.push(video.title);
         if (group.sourceRefs.length < 10) group.sourceRefs.push(video.platformId);
-        groups.set(word, group);
+        groups.set(topic, group);
       }
     }
     const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
     const ranked = [...groups.entries()].filter(([, value]) => value.count >= 2).map(([topic, value]) => {
-      const averageOutlierScore = value.outlierTotal / value.count;
-      const matchingCompetitors = competitors.filter(candidate => tokens(`${candidate.title} ${candidate.description}`).includes(topic));
+      const matchingCompetitors = competitors.filter(candidate => topicTerms(`${candidate.title} ${candidate.description}`).includes(topic));
+      const marketSignal = marketTopics.find(item => item.topic === topic);
+      const medianObservedVelocity = value.observedVelocities.length ? median(value.observedVelocities) : null;
+      const relativeObservedVelocity = medianObservedVelocity !== null && baseline > 0 ? medianObservedVelocity / baseline : null;
       const scoreComponents = {
-        observedPerformance: Number(clamp((averageOutlierScore / 3) * 40, 40).toFixed(1)),
-        repeatCoverage: Number(clamp((value.count / 5) * 20, 20).toFixed(1)),
-        connectedSampleCoverage: Number(clamp((videos.length / 25) * 20, 20).toFixed(1)),
-        publicCompetitorEvidence: Number(clamp(competitors.length ? matchingCompetitors.length / competitors.length * 20 : 0, 20).toFixed(1)),
+        observedPerformance: relativeObservedVelocity !== null && value.observedVelocities.length >= 2
+          ? Number(clamp((relativeObservedVelocity / 3) * 35, 35).toFixed(1)) : null,
+        repeatCoverage: Number(clamp((value.count / 5) * 15, 15).toFixed(1)),
+        connectedSampleCoverage: Number(clamp((videos.length / 25) * 15, 15).toFixed(1)),
+        publicCompetitorEvidence: research
+          ? Number(clamp(competitors.length ? matchingCompetitors.length / competitors.length * 15 : 0, 15).toFixed(1)) : null,
+        marketTrendEvidence: hasCurrentTrendResearch
+          ? Number(clamp(((marketSignal?.currentVideoCount ?? 0) / 10) * 10 + ((marketSignal?.currentChannelCount ?? 0) / 5) * 10, 20).toFixed(1)) : null,
       };
-      const opportunityScore = Number(Object.values(scoreComponents).reduce((sum, score) => sum + score, 0).toFixed(1));
-      return { topic, videoCount: value.count, averageViews: Math.round(value.totalViews / value.count),
-        averageOutlierScore: Number(averageOutlierScore.toFixed(2)), exampleTitles: value.examples,
+      const availableScore = Object.values(scoreComponents).filter((score): score is number => score !== null);
+      const opportunityScore = Number(availableScore.reduce((sum, score) => sum + score, 0).toFixed(1));
+      const availableWeight = (scoreComponents.observedPerformance === null ? 0 : 35) + 15 + 15 +
+        (scoreComponents.publicCompetitorEvidence === null ? 0 : 15) + (scoreComponents.marketTrendEvidence === null ? 0 : 20);
+      const evidenceCoverage = Number(availableWeight.toFixed(0));
+      return {
+        topic, topicType: topic.includes(' ') ? 'phrase' : 'keyword',
+        videoCount: value.count, averageViews: Math.round(value.totalViews / value.count),
+        medianLifetimeViewsPerDayProxy: Number(median(value.viewsPerDay).toFixed(2)),
+        observedVelocitySampleSize: value.observedVelocities.length,
+        medianObservedViewsPerDay: medianObservedVelocity === null ? null : Number(medianObservedVelocity.toFixed(2)),
+        relativeToChannelBaseline: relativeObservedVelocity === null ? null : Number(relativeObservedVelocity.toFixed(2)),
+        exampleTitles: value.examples,
         evidence: { source: 'workspace_connected_channel', videoPlatformIds: value.sourceRefs,
           competitorResearchId: research?.id ?? null, competitorCandidatesObserved: competitors.length,
-          matchingPublicCandidates: matchingCompetitors.length },
-        scoreComponents, opportunityScore,
-        rationale: 'Prioritizes research candidates using observed channel performance, repeat coverage, sample coverage and available public competitor metadata. It does not estimate demand or prove a market gap.',
-        confidence: videos.length >= 20 && value.count >= 3 && competitors.length >= 5 ? 'medium' : 'low' };
-    }).sort((a, b) => b.opportunityScore - a.opportunityScore).slice(0, 15);
+          matchingPublicCandidates: matchingCompetitors.length, marketTrendResearchId: hasCurrentTrendResearch ? trendResearch?.id ?? null : null,
+          marketTrendSignal: marketSignal ? { currentVideoCount: marketSignal.currentVideoCount ?? 0,
+            currentChannelCount: marketSignal.currentChannelCount ?? 0, publishingChange: marketSignal.publishingChange ?? null,
+            status: marketSignal.status ?? 'observed' } : null },
+        scoreComponents, opportunityScore, evidenceCoveragePercent: evidenceCoverage,
+        rationale: 'Ranks content hypotheses using repeated coverage, connected-channel performance when comparable snapshots exist, and sampled public market signals when available. It does not estimate search demand or prove a market gap.',
+        confidence: evidenceCoverage >= 80 && videos.length >= 20 && value.count >= 3 ? 'medium' : 'low',
+      };
+    }).sort((a, b) => b.opportunityScore - a.opportunityScore || b.evidenceCoveragePercent - a.evidenceCoveragePercent).slice(0, 20);
     return {
-      sampleSize: videos.length, competitorSampleSize: competitors.length, opportunities: ranked,
-      scoring: { maximum: 100, components: ['observedPerformance','repeatCoverage','connectedSampleCoverage','publicCompetitorEvidence'],
-        note: 'Missing competitor research contributes zero competitor-evidence points and lowers confidence; it is not treated as low competition.' },
-      evidenceFreshness: research?.collectedAt.toISOString() ?? null,
-      limitations: ['Uses this connected channel and sampled public competitor channel metadata when available.',
+      sampleSize: videos.length, observedVelocitySampleSize: observedSampleSize,
+      competitorSampleSize: competitors.length, marketTrendSampleSize: marketTopics.length, opportunities: ranked,
+      scoring: { maximum: 100, components: ['observedPerformance','repeatCoverage','connectedSampleCoverage','publicCompetitorEvidence','marketTrendEvidence'],
+        note: 'Unavailable evidence components are omitted rather than treated as zero. Evidence coverage shows how much of the 100-point score could be assessed; scores are prioritization heuristics, not probabilities.' },
+      evidenceFreshness: { competitors: research?.collectedAt.toISOString() ?? null, marketTrends: hasCurrentTrendResearch ? trendResearch?.collectedAt.toISOString() ?? null : null },
+      limitations: ['Uses this connected channel and sampled public YouTube title/description data when available.',
         'Public channel titles and descriptions are weak evidence of topic coverage; absence of a match does not mean absence of competition.',
-        'A low video count is not proof of unmet audience demand. Search demand and audience intent are not inferred.',
+        'A low video count is not proof of unmet audience demand. YouTube Data API does not provide search-volume estimates in this workflow.',
         'Scores are prioritization heuristics, not probabilities or causal estimates.'],
     };
   }

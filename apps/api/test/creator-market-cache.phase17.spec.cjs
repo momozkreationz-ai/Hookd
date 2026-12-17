@@ -56,7 +56,7 @@ test('market trends returns a fresh cached analysis without repeating expensive 
     id: 'research-trends-1',
     collectedAt: new Date(collectedAt),
     result: {
-      cacheVersion: 2,
+      cacheVersion: 3,
       windowDays: 30,
       comparisonWindow: 'preceding 30 days',
       cohortSize: 6,
