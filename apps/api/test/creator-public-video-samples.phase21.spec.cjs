@@ -4,7 +4,7 @@ const { CreatorMarketIntelligenceService } = require('../dist/intelligence/creat
 
 test('market trend research returns public video examples without downloading media', async () => {
   const now = Date.now();
-  const recentPublished = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+  const recentPublished = new Date(now - 1000).toISOString();
   const previousPublished = new Date(now - 9 * 24 * 60 * 60 * 1000).toISOString();
   let searchCalls = 0;
   let detailCalls = 0;
