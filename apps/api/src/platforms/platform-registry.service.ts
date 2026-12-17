@@ -16,21 +16,13 @@ export class PlatformRegistryService {
     });
     if (!membership || membership.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
 
-    const [youtube, tiktok, instagram] = await Promise.all([
-      this.prisma.youTubeCredential.findUnique({ where: { workspaceId }, select: { id: true, revokedAt: true, scopes: true } }),
-      this.prisma.platformAccount.findFirst({ where: { workspaceId, platform: 'TIKTOK', revokedAt: null }, select: { id: true } }),
-      this.prisma.platformAccount.findFirst({ where: { workspaceId, platform: 'INSTAGRAM', revokedAt: null }, select: { id: true } }),
-    ]);
+    const youtube = await this.prisma.youTubeCredential.findUnique({ where: { workspaceId }, select: { id: true, revokedAt: true, scopes: true } });
     const youtubeConnected = Boolean(youtube && !youtube.revokedAt);
     const grantedYoutubeScopes = youtube?.scopes ?? [];
     const youtubeAudienceAuthorized = Boolean(
       youtubeConnected && grantedYoutubeScopes.includes(YOUTUBE_ANALYTICS_SCOPE) && grantedYoutubeScopes.includes(YOUTUBE_READ_SCOPE),
     );
-    const tiktokConnected = Boolean(tiktok);
-    const instagramConnected = Boolean(instagram);
     const youtubeConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI && process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY);
-    const tiktokConfigured = Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET && process.env.TIKTOK_REDIRECT_URI && process.env.PLATFORM_TOKEN_ENCRYPTION_KEY);
-    const instagramConfigured = Boolean(process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET && process.env.INSTAGRAM_REDIRECT_URI && process.env.PLATFORM_TOKEN_ENCRYPTION_KEY);
 
     return [
       {
