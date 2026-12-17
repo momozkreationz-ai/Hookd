@@ -248,7 +248,7 @@ export class IntelligenceService {
         if (/^how to\b|\bhow to\b/.test(title)) return 'how-to';
         if (/\?$/.test(title)) return 'question';
         if (/\b(top|best|\d+ ways|\d+ tips|\d+ ideas)\b/.test(title)) return 'listicle';
-        if (/\b(review|vs\\.?|comparison)\b/.test(title)) return 'comparison';
+        if (/\b(review|vs\.?|comparison)\b/.test(title)) return 'comparison';
         return 'explainer / other';
       });
       const patternCounts = titlePatterns.reduce<Record<string, number>>((counts, pattern) => {
