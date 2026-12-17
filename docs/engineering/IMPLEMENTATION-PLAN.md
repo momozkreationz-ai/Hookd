@@ -84,4 +84,4 @@ Combine connected-channel topic coverage and observed snapshot performance with 
 
 ## Current product milestone
 
-Phases 16 through 22 are merged. The next milestone is product-level validation of the new opportunity rankings against real creator workflows before Phase 23 is scoped. Hosting, deployment, trials, and billing activation remain out of scope.
+Phases 16 through 22 are merged. The next milestone is product-level validation of the new opportunity rankings against real creator workflows before Phase 23 is scoped. The automated scenario coverage and remaining real-account acceptance gate are tracked in `docs/engineering/OPPORTUNITY-RANKING-WORKFLOW-VALIDATION.md`. Hosting, deployment, trials, and billing activation remain out of scope.
