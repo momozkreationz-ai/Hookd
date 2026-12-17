@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Validate Phase 22 opportunity rankings against realistic creator situations before defining Phase 23. This is a product-quality checkpoint, not a new scoring feature or a production launch.
+Validate Phase 22 opportunity rankings against realistic creator situations. This is a product-quality checkpoint, not a production launch.
 
 ## Automated workflow scenarios
 
@@ -29,6 +29,6 @@ The opportunity endpoint reads the connected channel's existing video/snapshot r
 
 ## Validation status and remaining real-account check
 
-Automated fixture scenarios validate ranking behavior and evidence safeguards. They do not prove that the recommendations are useful for every niche or that a real connected creator account has adequate research coverage. A manual product review against a real creator workspace remains a separate acceptance gate when the user chooses to use the connected app; record the workspace sample size, cache freshness, top recommendations, evidence gaps, and creator feedback without copying private credentials or exposing workspace data.
+Automated fixture scenarios validate ranking behavior and evidence safeguards. They do not prove that the recommendations are useful for every niche or that a real connected creator account has adequate research coverage. A manual product review against a real creator workspace remains a separate acceptance gate when the user chooses to connect a channel; record the workspace sample size, cache freshness, top recommendations, evidence gaps, and creator feedback without copying private credentials or exposing workspace data.
 
-Phase 23 must not be scoped until this review has established whether the current opportunity ranking is actionable, confusing, or missing a material signal.
+Phase 23 public-first onboarding is now being validated independently of a connected account. It must preserve the distinction between creator-brief hypotheses and observed channel evidence. Public competitor discovery and idea-to-niche classification must work without a connected channel; market trends may use discovered public competitors only. Personal channel overview, channel-relative outliers, channel topic clusters, and personalized opportunity ranking remain channel-dependent.
