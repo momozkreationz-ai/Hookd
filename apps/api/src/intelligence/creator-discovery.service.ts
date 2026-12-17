@@ -363,4 +363,103 @@ export class CreatorDiscoveryService {
     };
   }
 
+
+  async contentGaps(userId: string, workspaceId: string, query = '') {
+    await this.assertWorkspace(userId, workspaceId);
+    await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
+
+    // Phase 32 is intentionally cache-only: reuse the existing public competitor
+    // and market-trend snapshots. Never start research or consume YouTube quota here.
+    const records = await this.prisma.creatorResearchRecord.findMany({
+      where: {
+        workspaceId,
+        researchType: { in: ['COMPETITORS', 'MARKET_TRENDS'] },
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { collectedAt: 'desc' },
+      take: 20,
+      select: { id: true, researchType: true, result: true, collectedAt: true, expiresAt: true },
+    });
+    const latestByType = new Map<string, typeof records[number]>();
+    for (const record of records) if (!latestByType.has(record.researchType)) latestByType.set(record.researchType, record);
+    const competitorRecord = latestByType.get('COMPETITORS');
+    const trendRecord = latestByType.get('MARKET_TRENDS');
+    const competitorPayload = competitorRecord?.result as {
+      candidates?: Array<{ channelId: string; title: string; description?: string; customUrl?: string | null }>;
+    } | undefined;
+    const trendPayload = trendRecord?.result as {
+      cacheVersion?: number;
+      topics?: Array<{ topic: string; currentVideoCount?: number; currentChannelCount?: number; previousVideoCount?: number; publishingChange?: number | null; status?: string; exampleTitles?: string[] }>;
+      topVideos?: Array<{ videoId: string; channelId: string; channelTitle: string; title: string; views: number; viewsPerDayProxy: number; engagementRate: number | null; durationSeconds: number | null; thumbnailUrl?: string | null }>;
+      sampledVideoCount?: number; cohortSize?: number; coverage?: string; windowDays?: number;
+    } | undefined;
+    const candidates = competitorPayload?.candidates ?? [];
+    const topics = trendPayload?.cacheVersion === 4 && Array.isArray(trendPayload.topics) ? trendPayload.topics : [];
+    const videos = trendPayload?.cacheVersion === 4 && Array.isArray(trendPayload.topVideos) ? trendPayload.topVideos : [];
+    const cleanQuery = query.trim().slice(0, 120).toLowerCase();
+    const normalize = (value: string) => value.toLowerCase().normalize('NFKD')
+      .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    const includes = (value: string, topic: string) => normalize(value).includes(normalize(topic));
+    const filtered = topics.filter(item => item.topic && (!cleanQuery || includes(item.topic, cleanQuery) || includes(cleanQuery, item.topic)));
+    const gaps = filtered.map(item => {
+      const topic = item.topic;
+      const matchingVideos = videos.filter(video => includes(video.title, topic));
+      const sampledChannelIds = [...new Set(matchingVideos.map(video => video.channelId).filter(Boolean))];
+      const sampledChannels = item.currentChannelCount ?? sampledChannelIds.length;
+      const recentVideos = item.currentVideoCount ?? matchingVideos.length;
+      const publishingChange = typeof item.publishingChange === 'number' ? item.publishingChange : null;
+      const matchingCreators = candidates.filter(candidate => sampledChannelIds.includes(candidate.channelId) ||
+        includes(candidate.title, topic) || includes(candidate.description ?? '', topic)).slice(0, 8)
+        .map(candidate => ({ channelId: candidate.channelId, title: candidate.title, customUrl: candidate.customUrl ?? null }));
+      const coverage = sampledChannels <= 1 ? 'VERY_LIMITED_SAMPLE'
+        : sampledChannels <= 2 ? 'LIMITED_SAMPLE' : sampledChannels >= 5 ? 'BROAD_SAMPLE' : 'MODERATE_SAMPLE';
+      const activityScore = Math.min(40, recentVideos * 4);
+      const changeScore = publishingChange === null ? null : Math.min(30, Math.max(0, publishingChange) * 30);
+      const coverageScore = sampledChannels <= 1 ? 30 : sampledChannels <= 2 ? 24 : sampledChannels <= 4 ? 12 : 0;
+      const available = [activityScore, coverageScore, ...(changeScore === null ? [] : [changeScore])];
+      const score = Math.round(available.reduce((sum, value) => sum + value, 0) / available.length);
+      const signal = recentVideos > 0 && sampledChannels <= 2
+        ? 'LIMITED_COMPETITOR_COVERAGE_IN_SAMPLE'
+        : sampledChannels >= 5 ? 'WIDELY_COVERED_IN_SAMPLE' : 'INSUFFICIENT_COVERAGE_EVIDENCE';
+      return {
+        topic, researchPriority: score, signal, coverage,
+        marketEvidence: { recentVideos, sampledChannels, previousVideos: item.previousVideoCount ?? null,
+          publishingChange, trendStatus: item.status ?? 'observed' },
+        matchingCreators,
+        publicVideoExamples: matchingVideos.slice(0, 6).map(video => ({
+          videoId: video.videoId, title: video.title, channelId: video.channelId, channelTitle: video.channelTitle,
+          views: video.views, viewsPerDayProxy: video.viewsPerDayProxy,
+          engagementRate: video.engagementRate, thumbnailUrl: video.thumbnailUrl ?? null,
+        })),
+        exampleTitles: item.exampleTitles ?? [],
+        explanation: sampledChannels <= 2
+          ? 'This topic appears in the cached public sample but is represented by few sampled channels. It is a research lead to investigate, not proof of an underserved market or audience demand.'
+          : 'This topic has broader representation in the cached public sample. Compare the examples and formats before deciding whether to pursue it.',
+      };
+    }).sort((a, b) => b.researchPriority - a.researchPriority || a.topic.localeCompare(b.topic)).slice(0, 30);
+    const hasResearch = Boolean(competitorRecord || trendRecord);
+    return {
+      status: gaps.length ? 'AVAILABLE' : hasResearch ? 'NO_MATCHING_PUBLIC_TOPICS' : 'NO_CACHED_PUBLIC_RESEARCH',
+      query: query.trim().slice(0, 120), connectedChannelRequired: false, cacheOnly: true,
+      researchCoverage: {
+        competitorResearchAvailable: Boolean(competitorRecord), competitorCandidates: candidates.length,
+        marketTrendResearchAvailable: topics.length > 0, sampledPublicVideos: videos.length,
+        marketTrendChannels: trendPayload?.cohortSize ?? 0, marketTrendCoverage: trendPayload?.coverage ?? 'not_available',
+        competitorCollectedAt: competitorRecord?.collectedAt.toISOString() ?? null,
+        marketTrendsCollectedAt: trendRecord?.collectedAt.toISOString() ?? null,
+      },
+      count: gaps.length, gaps,
+      scoring: { meaning: 'Research-priority heuristic from cached publishing activity, sampled competitor coverage and available publishing-change evidence. It is not a demand score, probability or forecast.' },
+      nextStep: hasResearch
+        ? 'Review the sampled videos and creators, then validate the topic with audience conversations and your own content experiments.'
+        : 'Collect public competitor research and market trends first. This analysis will reuse those cached records without another YouTube request.',
+      limitations: [
+        'This analysis reads only the latest unexpired cached public competitor and market-trend records.',
+        'The public sample is bounded and relevance-ranked, not a complete inventory of YouTube creators or videos.',
+        'Limited sampled coverage is not proof of low competition, an underserved niche, search demand or audience intent.',
+        'Views/day is an age-adjusted lifetime proxy, not live momentum. Private impressions, click-through rate, retention and revenue are not inferred.',
+        'No YouTube API requests, quota units, paid providers, or new usage-metered research jobs are used by this endpoint.',
+      ],
+    };
+  }
 }
