@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { BillingService } from '../billing/billing.service';
 import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';
-import { buildCreatorStrategy } from './creator-strategy';
+import { buildActionableContentPlan, buildCreatorStrategy } from './creator-strategy';
 import { buildAdvancedCreatorIntelligence } from './advanced-creator-intelligence';
 
 const STOP = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','content','creator','channel','video','videos','create','creating','want','people','help']);
@@ -207,6 +207,8 @@ export class CreatorDiscoveryService {
       }),
     });
 
+    const contentPlan = buildActionableContentPlan(creatorStrategy);
+
     return {
       brief: { idea: brief.idea, intendedAudience: brief.intendedAudience ?? null,
         goals: brief.goals ?? null, preferredFormats: brief.preferredFormats ?? [] },
@@ -214,6 +216,7 @@ export class CreatorDiscoveryService {
       semanticClassification: classification,
       classificationResearchId: classificationRecord.id,
       creatorStrategy,
+      contentPlan,
       advancedIntelligence,
       suggestedContentPillars: ranked.slice(0, 5).map(item => ({
         pillar: item.keyword,
