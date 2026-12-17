@@ -178,7 +178,7 @@ export class CreatorDiscoveryService {
           ...item,
           publicCreatorMatches: publicCreatorMatches.length,
           publicMarketTopicMatches: marketTopicMatches.length,
-          publicEvidenceStatus: hasPublicEvidence ? 'public_market_sample' : 'no_matching_public_sample',
+          publicEvidenceStatus: hasPublicEvidence ? 'public_market_sample'\n            : (advancedIntelligence.publicEvidence.hasPublicCompetitorEvidence || advancedIntelligence.publicEvidence.hasMatchingPublicMarketSignals) ? 'no_matching_public_sample' : 'not_researched',
           matchingPublicTopics: marketTopicMatches.slice(0, 3).map(topic => topic.topic),
           matchingPublicCreators: publicCreatorMatches.slice(0, 3).map(creator => ({ channelId: creator.channelId, title: creator.title, relevanceScore: creator.relevanceScore })),
         },
