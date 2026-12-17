@@ -11,6 +11,8 @@ type PublicChannel = {
 };
 type PublicVideo = { id: string; title: string; publishedAt: string | null; views: number; likes: number | null; comments: number | null; durationSeconds: number | null };
 const day = 86_400_000;
+const COMPETITOR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const MARKET_TRENDS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const num = (v: string | number | null | undefined) => v == null ? null : Number(v);
 const duration = (v?: string | null) => {
   if (!v) return null;
@@ -49,11 +51,29 @@ export class CreatorMarketIntelligenceService {
   async discoverCompetitors(userId: string, workspaceId: string, query: string, seedChannelIds: string[] = []) {
     await this.assertWorkspace(userId, workspaceId);
     await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
-    await this.billing.assertUsageLimit(userId, workspaceId, 'research.competitor_discovery');
-    const youtube = this.youtube();
     const cleanQuery = query.trim().slice(0, 160);
     if (cleanQuery.length < 3) throw new BadRequestException('query must contain at least 3 characters');
     const ids = new Set<string>(seedChannelIds.slice(0, 5).map(id => id.trim()).filter(id => /^[A-Za-z0-9_-]{10,64}$/.test(id)));
+    // Cache public competitor discovery only when the caller did not supply seed channels.
+    // A cached result avoids another YouTube search.list call (100 quota units).
+    if (ids.size === 0) {
+      const cached = await this.prisma.creatorResearchRecord.findFirst({
+        where: { workspaceId, researchType: 'COMPETITORS', query: cleanQuery, expiresAt: { gt: new Date() } },
+        orderBy: { collectedAt: 'desc' },
+      });
+      if (cached) {
+        const payload = cached.result as { candidates?: PublicChannel[]; coverage?: string; quotaUnits?: number };
+        return {
+          researchId: cached.id, query: cleanQuery, candidates: payload.candidates ?? [],
+          quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits ?? null,
+          coverage: payload.coverage ?? 'cached_result', cacheHit: true,
+          collectedAt: cached.collectedAt.toISOString(),
+          limitations: ['This is a cached public-channel sample, not a complete market inventory.', 'Subscriber and lifetime view counts may be stale until the cache refreshes.'],
+        };
+      }
+    }
+    await this.billing.assertUsageLimit(userId, workspaceId, 'research.competitor_discovery');
+    const youtube = this.youtube();
     const reasons = new Map<string, string>();
     for (const id of ids) reasons.set(id, 'user_provided_seed_channel');
     let quotaUnits = 0;
@@ -69,7 +89,7 @@ export class CreatorMarketIntelligenceService {
     }
     const channelIds = [...ids].slice(0, 30);
     if (!channelIds.length) {
-      const record = await this.saveResearch(workspaceId, userId, 'COMPETITORS', cleanQuery, { candidates: [], quotaUnits, coverage: 'no_candidates' });
+      const record = await this.saveResearch(workspaceId, userId, 'COMPETITORS', cleanQuery, { candidates: [], quotaUnits, coverage: 'no_candidates' }, COMPETITOR_CACHE_TTL_MS);
       await this.meterResearch(workspaceId, record.id);
       return { researchId: record.id, query: cleanQuery, candidates: [], quotaUnits, coverage: 'no_candidates' };
     }
@@ -101,9 +121,9 @@ export class CreatorMarketIntelligenceService {
     const record = await this.saveResearch(workspaceId, userId, 'COMPETITORS', cleanQuery, {
       candidates: rankedCandidates, quotaUnits, coverage: rankedCandidates.length >= 10 ? 'partial_sample' : 'limited_sample',
       source: 'YouTube Data API v3 search.list + channels.list', collectedAt: new Date().toISOString(),
-    });
+    }, COMPETITOR_CACHE_TTL_MS);
     await this.meterResearch(workspaceId, record.id);
-    return { researchId: record.id, query: cleanQuery, candidates: rankedCandidates, quotaUnits, coverage: rankedCandidates.length >= 10 ? 'partial_sample' : 'limited_sample',
+    return { researchId: record.id, query: cleanQuery, candidates: rankedCandidates, quotaUnits, coverage: rankedCandidates.length >= 10 ? 'partial_sample' : 'limited_sample', cacheHit: false,
       limitations: ['Candidates are public-channel matches, not verified direct competitors.', 'Subscriber and lifetime view counts are public channel metadata and may be hidden or delayed.', 'YouTube search results are relevance-ranked and do not represent the complete market.'] };
   }
 
@@ -173,8 +193,20 @@ export class CreatorMarketIntelligenceService {
   async marketTrends(userId: string, workspaceId: string, windowDays = 30) {
     await this.assertWorkspace(userId, workspaceId);
     await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
-    await this.billing.assertUsageLimit(userId, workspaceId, 'research.market_trends');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
+    const cached = await this.prisma.creatorResearchRecord.findFirst({
+      where: { workspaceId, researchType: 'MARKET_TRENDS', query: String(windowDays), expiresAt: { gt: new Date() } },
+      orderBy: { collectedAt: 'desc' },
+    });
+    if (cached) {
+      const payload = cached.result as {
+        windowDays: number; comparisonWindow: string; cohortSize: number; videosAnalyzed: number;
+        quotaUnits: number; collectedAt: string; coverage: string; topics: unknown[];
+        methodology: string; limitations: string[];
+      };
+      return { researchId: cached.id, ...payload, quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits, cacheHit: true };
+    }
+    await this.billing.assertUsageLimit(userId, workspaceId, 'research.market_trends');
     const latest = await this.prisma.creatorResearchRecord.findFirst({
       where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } }, orderBy: { collectedAt: 'desc' },
     });
@@ -224,13 +256,16 @@ export class CreatorMarketIntelligenceService {
         status:!prior?.videos.size?'new_or_insufficient_baseline':delta!==null&&delta>=0.5&&value.videos.size>=3?'accelerating':'observed',
         exampleTitles:value.examples };
     }).sort((a,b)=>(b.publishingChange??-1)-(a.publishingChange??-1)).slice(0,40);
-    const record=await this.saveResearch(workspaceId,userId,'MARKET_TRENDS',String(windowDays),{topics,channels,quotaUnits,collectedAt:new Date(now).toISOString()});
+    const payload = {
+      windowDays, comparisonWindow: `preceding ${windowDays} days`, cohortSize: channels.length,
+      videosAnalyzed: collectedVideos, quotaUnits, collectedAt: new Date(now).toISOString(),
+      coverage: channels.length > 1 ? 'multi_channel_public_sample' : 'single_channel_sample', topics,
+      methodology: 'Aggregates public video titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.',
+      limitations: ['Search results are relevance-ranked and do not cover the full YouTube market.', 'Topic extraction is lexical; semantically related phrases may be split.', 'A 50% increase with at least three current-window videos is an acceleration signal, not proof of demand.', 'Competitor public lifetime views are not historical view snapshots.'],
+    };
+    const record = await this.saveResearch(workspaceId, userId, 'MARKET_TRENDS', String(windowDays), payload, MARKET_TRENDS_CACHE_TTL_MS);
     await this.meterResearch(workspaceId, record.id, 'research.market_trends');
-    return { researchId:record.id, windowDays, comparisonWindow:`preceding ${windowDays} days`, cohortSize:channels.length,
-      videosAnalyzed:collectedVideos, quotaUnits, collectedAt:new Date(now).toISOString(),
-      coverage:channels.length>1?'multi_channel_public_sample':'single_channel_sample', topics,
-      methodology:'Aggregates public video titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.',
-      limitations:['Search results are relevance-ranked and do not cover the full YouTube market.','Topic extraction is lexical; semantically related phrases may be split.','A 50% increase with at least three current-window videos is an acceleration signal, not proof of demand.','Competitor public lifetime views are not historical view snapshots.'] };
+    return { researchId: record.id, ...payload, cacheHit: false };
   }
 
   async latestResearch(userId: string, workspaceId: string) {
@@ -242,10 +277,10 @@ export class CreatorMarketIntelligenceService {
     });
   }
 
-  private saveResearch(workspaceId: string, userId: string, researchType: string, query: string, result: object) {
+  private saveResearch(workspaceId: string, userId: string, researchType: string, query: string, result: object, ttlMs = 30 * day) {
     return this.prisma.creatorResearchRecord.create({
       data: { workspaceId, createdByUserId: userId, researchType, query, result,
-        collectedAt: new Date(), expiresAt: new Date(Date.now() + 30 * day) },
+        collectedAt: new Date(), expiresAt: new Date(Date.now() + ttlMs) },
     });
   }
 }
