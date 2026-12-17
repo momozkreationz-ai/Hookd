@@ -16,14 +16,14 @@ function makeVideo(id, title, delta = 100) {
   };
 }
 
-function makeService(videos) {
+function makeService(videos, marketResult = { cacheVersion: 4, cohortSize: 5, sampledVideoCount: 3, topics: [{ topic: 'video editing', topicType: 'phrase', currentVideoCount: 20, currentChannelCount: 3, publishingChange: 0.8, status: 'accelerating' }], topVideos: [{ videoId: 'public-1', channelId: 'UCpub11111111', channelTitle: 'Editing Lab', title: 'Video Editing for Small Business', views: 5000, viewsPerDayProxy: 100, engagementRate: 0.02, durationSeconds: 420 }, { videoId: 'public-2', channelId: 'UCpub22222222', channelTitle: 'Creator School', title: 'How to Improve Video Editing', views: 7000, viewsPerDayProxy: 120, engagementRate: 0.03, durationSeconds: 600 }, { videoId: 'public-3', channelId: 'UCpub11111111', channelTitle: 'Editing Lab', title: 'Best Video Editing Workflow', views: 9000, viewsPerDayProxy: 90, engagementRate: 0.01, durationSeconds: 500 }] }) {
   const competitorResearch = {
     id: 'competitor-research-1', collectedAt: latestAt,
     result: { candidates: [{ channelId: 'UCcompetitor123456', title: 'Video Editing for Small Business', description: 'Tutorials for creators and entrepreneurs.' }] },
   };
   const trendResearch = {
     id: 'market-trends-1', collectedAt: latestAt,
-    result: { cacheVersion: 4, cohortSize: 5, sampledVideoCount: 3, topics: [{ topic: 'video editing', topicType: 'phrase', currentVideoCount: 20, currentChannelCount: 3, publishingChange: 0.8, status: 'accelerating' }], topVideos: [{ videoId: 'public-1', channelId: 'UCpub11111111', channelTitle: 'Editing Lab', title: 'Video Editing for Small Business', views: 5000, viewsPerDayProxy: 100, engagementRate: 0.02, durationSeconds: 420 }, { videoId: 'public-2', channelId: 'UCpub22222222', channelTitle: 'Creator School', title: 'How to Improve Video Editing', views: 7000, viewsPerDayProxy: 120, engagementRate: 0.03, durationSeconds: 600 }, { videoId: 'public-3', channelId: 'UCpub11111111', channelTitle: 'Editing Lab', title: 'Best Video Editing Workflow', views: 9000, viewsPerDayProxy: 90, engagementRate: 0.01, durationSeconds: 500 }] },
+    result: marketResult,
   };
   const prisma = {
     workspaceMembership: { findUnique: async () => ({ workspace: { status: 'ACTIVE' } }) },
@@ -75,7 +75,21 @@ test('opportunity ranking joins phrase clusters with market and competitor evide
   assert.ok(phrase.scoreComponents.packagingEvidence > 0);
   assert.equal(phrase.observedVelocitySampleSize, 4);
   assert.equal(phrase.evidenceCoveragePercent, 100);
+  assert.ok(phrase.opportunityScore >= 0 && phrase.opportunityScore <= 100);
   assert.match(result.scoring.note, /Unavailable components are omitted/);
   assert.equal(result.publicVideoSampleSize, 3);
   assert.match(result.limitations.join(' '), /does not provide search-volume estimates/);
+});
+
+test('opportunity scoring omits unavailable public components instead of treating them as zero evidence', async () => {
+  const result = await makeService(videos, { cacheVersion: 3, topics: [{ topic: 'video editing' }] })
+    .opportunities('user-1', 'workspace-1');
+  const phrase = result.opportunities.find(item => item.topic === 'video editing');
+  assert.ok(phrase);
+  assert.equal(phrase.scoreComponents.marketActivity, null);
+  assert.equal(phrase.scoreComponents.competitionHeadroom, null);
+  assert.equal(phrase.scoreComponents.packagingEvidence, null);
+  assert.equal(phrase.evidenceCoveragePercent, 45);
+  assert.equal(phrase.publicVideoExamples.length, 0);
+  assert.equal(result.publicVideoSampleSize, 0);
 });
