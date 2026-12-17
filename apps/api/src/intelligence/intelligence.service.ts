@@ -4,7 +4,10 @@ import { PrismaService } from '../prisma/prisma.service';
 type VideoInsight = {
   id: string; platformId: string; title: string; publishedAt: Date | null;
   views: number; likes: number | null; comments: number | null;
-  viewsPerDay: number; velocityPerDay: number; outlierScore: number;
+  viewsPerDay: number; velocityPerDay: number; outlierScore: number; robustZScore: number;
+  measurementBasis: 'OBSERVED_SNAPSHOT_DELTA' | 'LIFETIME_VIEWS_PER_DAY_PROXY' | 'INSUFFICIENT_SNAPSHOT_INTERVAL';
+  snapshotIntervalDays: number | null;
+  outlierClass: 'INSUFFICIENT_DATA' | 'NORMAL' | 'ABOVE_BASELINE' | 'OUTLIER' | 'STRONG_OUTLIER';
   thumbnailUrl: string | null; tags: string[];
 };
 
@@ -55,48 +58,88 @@ export class IntelligenceService {
       const ageDays = Math.max(1, (now - (video.publishedAt?.getTime() ?? now)) / 86_400_000);
       const viewsPerDay = views / ageDays;
       let velocityPerDay = viewsPerDay;
+      let measurementBasis: VideoInsight['measurementBasis'] = 'LIFETIME_VIEWS_PER_DAY_PROXY';
+      let snapshotIntervalDays: number | null = null;
       if (latest && previous) {
-        const elapsedDays = Math.max(1 / 24, (latest.capturedAt.getTime() - previous.capturedAt.getTime()) / 86_400_000);
-        velocityPerDay = Math.max(0, views - Number(previous.viewCount)) / elapsedDays;
+        const elapsedDays = (latest.capturedAt.getTime() - previous.capturedAt.getTime()) / 86_400_000;
+        if (elapsedDays >= 1 / 24) {
+          snapshotIntervalDays = elapsedDays;
+          velocityPerDay = Math.max(0, views - Number(previous.viewCount)) / elapsedDays;
+          measurementBasis = 'OBSERVED_SNAPSHOT_DELTA';
+        } else {
+          velocityPerDay = 0;
+          measurementBasis = 'INSUFFICIENT_SNAPSHOT_INTERVAL';
+        }
       }
       return {
         id: video.id, platformId: video.platformId, title: video.title, publishedAt: video.publishedAt,
         views, likes: safeNumber(latest?.likeCount), comments: safeNumber(latest?.commentCount),
-        viewsPerDay, velocityPerDay, outlierScore: 0, thumbnailUrl: video.thumbnailUrl, tags: video.tags,
+        viewsPerDay, velocityPerDay, outlierScore: 0, robustZScore: 0,
+        measurementBasis, snapshotIntervalDays, outlierClass: 'INSUFFICIENT_DATA',
+        thumbnailUrl: video.thumbnailUrl, tags: video.tags,
       };
     });
-    const baseline = median(mapped.map(video => video.velocityPerDay).filter(value => value > 0));
-    for (const video of mapped) video.outlierScore = baseline > 0 ? video.velocityPerDay / baseline : 0;
-    return { channel, videos: mapped, baseline };
+    // Never compare lifetime views/day proxies with observed snapshot-to-snapshot velocity.
+    const observed = mapped.filter(video => video.measurementBasis === 'OBSERVED_SNAPSHOT_DELTA');
+    const velocities = observed.map(video => video.velocityPerDay);
+    const baseline = median(velocities);
+    const mad = median(velocities.map(value => Math.abs(value - baseline)));
+    const robustScale = Math.max(mad * 1.4826, baseline * 0.1, 1);
+    const enoughEvidence = observed.length >= 5;
+    for (const video of mapped) {
+      if (video.measurementBasis !== 'OBSERVED_SNAPSHOT_DELTA' || !enoughEvidence || baseline <= 0) {
+        video.outlierClass = 'INSUFFICIENT_DATA';
+        continue;
+      }
+      video.outlierScore = video.velocityPerDay / baseline;
+      video.robustZScore = 0.6745 * (video.velocityPerDay - baseline) / robustScale;
+      video.outlierClass = video.outlierScore >= 3 && video.robustZScore >= 3
+        ? 'STRONG_OUTLIER'
+        : video.outlierScore >= 2 && video.robustZScore >= 2
+          ? 'OUTLIER'
+          : video.outlierScore >= 1.5 ? 'ABOVE_BASELINE' : 'NORMAL';
+    }
+    const confidence = observed.length >= 30 ? 'high' : observed.length >= 10 ? 'medium' : observed.length >= 5 ? 'low' : 'insufficient';
+    return { channel, videos: mapped, baseline, observedSampleSize: observed.length, proxySampleSize: mapped.length - observed.length, mad, confidence };
   }
 
   async overview(userId: string, workspaceId: string) {
-    const { channel, videos, baseline } = await this.load(userId, workspaceId);
+    const { channel, videos, baseline, observedSampleSize, proxySampleSize, confidence } = await this.load(userId, workspaceId);
     const totalViews = videos.reduce((sum, video) => sum + video.views, 0);
     const recent = videos.filter(video => video.publishedAt && Date.now() - video.publishedAt.getTime() <= 30 * 86_400_000);
-    const top = [...videos].sort((a, b) => b.outlierScore - a.outlierScore).slice(0, 5);
+    const top = [...videos].sort((a, b) => b.outlierScore - a.outlierScore || b.viewsPerDay - a.viewsPerDay).slice(0, 5);
     return {
       channel: { id: channel.id, platformId: channel.platformId, title: channel.title, thumbnailUrl: channel.thumbnailUrl },
       sampleSize: videos.length, totalTrackedViews: totalViews,
       averageViewsPerVideo: videos.length ? Math.round(totalViews / videos.length) : 0,
       videosPublishedLast30Days: recent.length, medianDailyViewVelocity: Math.round(baseline),
       topPerformers: top.map(video => ({ ...video, publishedAt: video.publishedAt?.toISOString() ?? null })),
-      dataQuality: { snapshotCoverage: videos.length ? videos.filter(video => video.velocityPerDay > 0).length / videos.length : 0,
-        snapshotsAvailable: videos.some(video => video.velocityPerDay > 0), note: 'Insights use the latest authorized channel snapshots and up to 500 public or unlisted videos.' },
+      dataQuality: { snapshotCoverage: videos.length ? observedSampleSize / videos.length : 0,
+        observedVelocitySampleSize: observedSampleSize, proxyOnlyVideos: proxySampleSize, confidence,
+        snapshotsAvailable: observedSampleSize >= 5, note: 'Outlier comparisons use only videos with at least two timestamped observations. Lifetime views/day is shown as a proxy but is never mixed into the observed-velocity baseline.' },
     };
   }
 
   async outliers(userId: string, workspaceId: string) {
-    const { videos, baseline } = await this.load(userId, workspaceId);
-    const results = videos.filter(video => video.outlierScore >= 1.5).sort((a, b) => b.outlierScore - a.outlierScore).slice(0, 30);
+    const { videos, baseline, observedSampleSize, proxySampleSize, confidence, mad } = await this.load(userId, workspaceId);
+    const results = videos.filter(video => video.outlierClass === 'OUTLIER' || video.outlierClass === 'STRONG_OUTLIER')
+      .sort((a, b) => b.outlierScore - a.outlierScore).slice(0, 30);
+    const status = observedSampleSize >= 5 ? 'AVAILABLE' : 'INSUFFICIENT_DATA';
     return {
-      baselineDailyViews: Math.round(baseline), count: results.length,
+      status,
+      message: status === 'AVAILABLE'
+        ? 'Outliers are ranked against the median observed daily view velocity of this channel.'
+        : 'Hookd needs at least five videos with two sufficiently separated metric snapshots before it can make a reliable within-channel outlier comparison.',
+      baselineDailyViews: Math.round(baseline), baselineSampleSize: observedSampleSize,
+      proxyOnlyVideos: proxySampleSize, confidence, medianAbsoluteDeviation: Number(mad.toFixed(2)), count: results.length,
       items: results.map(video => ({
         ...video, publishedAt: video.publishedAt?.toISOString() ?? null,
-        explanation: video.outlierScore >= 3 ? 'Exceptional view velocity versus this channel’s current median.' : 'Above-baseline view velocity versus this channel’s current median.',
-        confidence: video.velocityPerDay > 0 && videos.length >= 10 ? 'medium' : 'low',
+        explanation: video.outlierClass === 'STRONG_OUTLIER'
+          ? 'Exceptional observed view velocity versus this channel’s median and robust spread.'
+          : 'At least twice the channel median observed view velocity and above the robust deviation threshold.',
       })),
-      methodology: 'Outlier score is the video’s observed daily view velocity divided by the channel median. It is a within-channel screening signal, not a causal or cross-channel performance claim.',
+      methodology: 'Outlier score is observed view-count change divided by elapsed time, compared with the channel median. A robust deviation score uses median absolute deviation. Videos with only one snapshot use a lifetime views/day proxy for display but are excluded from the outlier baseline. This is a within-channel screening signal, not a causal or cross-channel performance claim.',
+      limitations: ['At least five videos with two snapshots are required for outlier classification.', 'Short snapshot intervals under one hour are excluded from observed velocity.', 'Changes in views can reflect platform corrections as well as audience activity.', 'No video files are downloaded or stored.'],
     };
   }
 
