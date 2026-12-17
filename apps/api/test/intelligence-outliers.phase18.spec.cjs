@@ -85,3 +85,20 @@ test('outlier analysis excludes snapshot intervals shorter than one hour', async
   assert.equal(result.baselineSampleSize, 0);
   assert.equal(result.count, 0);
 });
+
+test('outlier analysis does not divide by a zero-velocity baseline', async () => {
+  const videos = Array.from({ length: 5 }, (_, index) => ({
+    id: 'flat-' + index, platformId: 'flat-' + index, title: 'No observed growth',
+    publishedAt: new Date('2026-12-16T00:00:00.000Z'), tags: [], thumbnailUrl: null,
+    snapshots: [
+      { capturedAt: now, viewCount: 100n, likeCount: 10n, commentCount: 1n },
+      { capturedAt: previous, viewCount: 100n, likeCount: 10n, commentCount: 1n },
+    ],
+  }));
+  const result = await makeService(videos).outliers('user-1', 'workspace-1');
+  assert.equal(result.status, 'INSUFFICIENT_DATA');
+  assert.equal(result.baselineSampleSize, 5);
+  assert.equal(result.baselineDailyViews, 0);
+  assert.equal(result.confidence, 'insufficient');
+  assert.equal(result.count, 0);
+});
