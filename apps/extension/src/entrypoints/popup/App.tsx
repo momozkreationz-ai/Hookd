@@ -372,17 +372,13 @@ export default function App() {
             <p style={{ color: '#91a4bf', fontSize: 10 }}>Four-week starter plan · {creatorStrategy.fourWeekStarterPlan?.suggestedCadence?.postsPerWeek ?? 2} suggested posts/week. This is an experiment, not a performance forecast.</p>
           </>}
         </section>
-        <section style={{ marginTop: 12, padding: 10, border: '1px solid #34445f', borderRadius: 8 }}>
-          <strong style={{ fontSize: 12 }}>Recent analyses</strong>
-          {history.slice(0, 8).map(item => <button key={item.id} onClick={() => { setAnalysis(null); setDraftId(''); void refreshAnalysis(item.id); }} style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 7, padding: 7, background: '#111d30', border: 0, borderRadius: 5, color: '#dce8fa', cursor: 'pointer', fontSize: 11 }}>{item.title} · {item.status}</button>)}
-          {!history.length && <p style={{ color: '#7f91aa', fontSize: 10 }}>Your recent analyses will appear here.</p>}
-        </section>
         <section style={{ marginTop: 12, padding: 12, border: '1px solid #34445f', borderRadius: 9 }}>
           <strong style={{ fontSize: 12 }}>YouTube-first intelligence</strong>
           <p style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5 }}>Hookd analyzes authorized YouTube channel data and public video information. It does not accept, upload, download or host video files. TikTok and Instagram support will follow after the YouTube release.</p>
         </section>
       <p role="status" style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
       <p style={{ color: '#71839c', fontSize: 10, lineHeight: 1.4 }}>The extension is a companion to Hookd's YouTube-first intelligence dashboard. It does not upload or store videos, scrape private Studio pages, or publish content.</p>
+      </>
     </main>
   );
 }
