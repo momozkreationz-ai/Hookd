@@ -204,8 +204,7 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       ]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Media inspection failed';
-      const sourceRetentionHours = Math.min(720, Math.max(1, Number.parseInt(process.env.UPLOAD_SOURCE_VIDEO_RETENTION_HOURS || '24', 10) || 24));
-      await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'FAILED', failureCode: 'MEDIA_INSPECTION_FAILED', assetExpiresAt: new Date(Date.now() + sourceRetentionHours * 60 * 60 * 1000) } });
+      await this.prisma.uploadAnalysis.update({ where: { id: analysisId }, data: { status: 'FAILED', failureCode: 'MEDIA_INSPECTION_FAILED', assetExpiresAt: new Date() } });
       await this.prisma.auditLog.create({ data: { workspaceId: row.workspaceId, actorUserId: row.createdByUserId, action: 'upload_analysis.media_inspection_failed', resource: 'upload_analysis', resourceId: analysisId, metadata: { reason: message.slice(0, 500) } } });
       throw error;
     } finally {
