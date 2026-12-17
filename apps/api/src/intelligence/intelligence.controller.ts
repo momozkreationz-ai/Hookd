@@ -2,6 +2,9 @@ import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/co
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
 import { CreatorIdeaBriefDto } from './dto/creator-idea-brief.dto';
+import { CreateCreatorExperimentDto } from './dto/create-creator-experiment.dto';
+import { UpdateCreatorExperimentDto } from './dto/update-creator-experiment.dto';
+import { CreatorExperimentService } from './creator-experiment.service';
 import { CompetitorDiscoveryDto } from './dto/competitor-discovery.dto';
 import { CreatorMarketIntelligenceService } from './creator-market-intelligence.service';
 import { CreatorDiscoveryService } from './creator-discovery.service';
@@ -14,6 +17,7 @@ export class IntelligenceController {
     private readonly intelligence: IntelligenceService,
     private readonly discovery: CreatorDiscoveryService,
     private readonly market: CreatorMarketIntelligenceService,
+    private readonly experiments: CreatorExperimentService,
   ) {}
 
   @Get('readiness')
@@ -39,6 +43,21 @@ export class IntelligenceController {
   @Get('opportunities')
   opportunities(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
     return this.intelligence.opportunities(user.sub, workspaceId);
+  }
+
+  @Get('experiments')
+  experimentsList(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
+    return this.experiments.list(user.sub, workspaceId);
+  }
+
+  @Post('experiments')
+  createExperiment(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Body() dto: CreateCreatorExperimentDto) {
+    return this.experiments.create(user.sub, workspaceId, dto);
+  }
+
+  @Post('experiments/:experimentId')
+  updateExperiment(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Param('experimentId') experimentId: string, @Body() dto: UpdateCreatorExperimentDto) {
+    return this.experiments.update(user.sub, workspaceId, experimentId, dto);
   }
 
   @Post('discovery/ideas')

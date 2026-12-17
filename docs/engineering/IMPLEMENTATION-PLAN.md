@@ -74,6 +74,10 @@ The upload-analysis feature was retired from launch scope in Phase 16. Its HTTP 
 
 A phase is complete only when its documented acceptance criteria, automated tests, integration checks, security requirements, and relevant product behavior pass. A green unit-test workflow alone is not proof of production readiness. No phase is considered complete based on a plan or documentation alone.
 
+### 28. Close the creator content experiment feedback loop
+
+Turn the evidence-ranked four-week plan into a durable learning loop. Let creators promote recommended ideas into workspace-scoped experiments, record publication status and an HTTPS published URL, and capture creator-entered outcome notes. Reuse existing SavedWorkspaceItem records without schema migrations; enforce workspace membership and editor permissions. Do not infer results, request additional YouTube quota, add media storage, use paid AI, or activate hosting or billing.
+
 ### 19. Quota-efficient creator benchmarking
 Cache benchmark cohorts by workspace and reporting window for six hours. Return cache hits without repeating YouTube search/detail requests or charging another research usage unit. Limit benchmark cohorts to the connected channel plus up to five previously discovered comparable public channels. Surface benchmark coverage, sample sizes, freshness, public-metric limitations, and cache savings in Discover. Do not download or store video media.
 
