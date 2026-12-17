@@ -4,6 +4,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { PrismaService } from '../prisma/prisma.service';
 
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly'];
+const YOUTUBE_VIDEO_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const toBigInt = (value?: string | number | null) => BigInt(value ?? 0);
 const dateOrNull = (value?: string | null) => value ? new Date(value) : null;
@@ -201,7 +202,12 @@ export class YouTubeService {
       // Refresh up to 50 recent known videos alongside newly discovered uploads.
       // This keeps recent performance snapshots current without rescanning the full library.
       const refreshCount = Math.max(0, 50 - newVideoIds.length);
-      const refreshIds = knownRows.slice(0, refreshCount).map(row => row.platformId);
+      const refreshCandidates = knownRows.slice(0, refreshCount);
+      const refreshCutoff = Date.now() - YOUTUBE_VIDEO_REFRESH_INTERVAL_MS;
+      const refreshIds = refreshCandidates
+        .filter(row => !row.lastSyncedAt || row.lastSyncedAt.getTime() <= refreshCutoff)
+        .map(row => row.platformId);
+      const videosSkippedAsFresh = refreshCandidates.length - refreshIds.length;
       const videoIds = [...new Set([...newVideoIds, ...refreshIds])].slice(0, 200);
       let processedCount = 0;
       let snapshotsCreated = 0;
@@ -251,12 +257,12 @@ export class YouTubeService {
         data: {
           workspaceId, actorUserId: userId, action: 'youtube.channel.synced',
           resource: 'youtube_channel', resourceId: channel.id,
-          metadata: { videosFetched: processedCount, newVideosDiscovered: newVideoIds.length, snapshotsCreated, snapshotsSkipped, quotaUnits },
+          metadata: { videosFetched: processedCount, newVideosDiscovered: newVideoIds.length, videosSkippedAsFresh, snapshotsCreated, snapshotsSkipped, quotaUnits },
         },
       });
       return {
         success: true, channel: { id: channel.id, platformId: channel.platformId, title: channel.title },
-        videosFetched: processedCount, newVideosDiscovered: newVideoIds.length,
+        videosFetched: processedCount, newVideosDiscovered: newVideoIds.length, videosSkippedAsFresh,
         snapshotsCreated, snapshotsSkipped, quotaUnits,
       };
     } catch (error) {
