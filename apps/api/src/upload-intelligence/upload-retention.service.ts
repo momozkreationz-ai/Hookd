@@ -91,10 +91,9 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
       where: {
         status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] },
         assetStorageKey: { not: null },
-        assetExpiresAt: { lte: now },
       },
       take: BATCH_SIZE,
-      orderBy: { assetExpiresAt: 'asc' },
+      orderBy: { createdAt: 'asc' },
       select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true },
     });
     for (const row of rows) {
@@ -118,7 +117,7 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
 
   private async expireDerivedFrames(now: Date): Promise<void> {
     const rows = await this.prisma.uploadAnalysis.findMany({
-      where: { derivedAssetsExpiresAt: { lte: now }, visualFrames: { not: Prisma.DbNull } },
+      where: { visualFrames: { not: Prisma.DbNull } },
       take: BATCH_SIZE,
       orderBy: { derivedAssetsExpiresAt: 'asc' },
       select: { id: true, workspaceId: true, createdByUserId: true, visualFrames: true },
@@ -140,7 +139,7 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
       }
       if (failed) continue;
       await this.prisma.uploadAnalysis.updateMany({
-        where: { id: row.id, derivedAssetsExpiresAt: { lte: now } },
+        where: { id: row.id, visualFrames: { not: Prisma.DbNull } },
         data: { visualFrames: Prisma.DbNull, derivedAssetsExpiresAt: null },
       });
       await this.prisma.auditLog.create({ data: {
