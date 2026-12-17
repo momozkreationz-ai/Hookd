@@ -486,7 +486,7 @@ export class CreatorDiscoveryService {
       topVideos?: Array<{ videoId: string; channelId: string; channelTitle: string; title: string; publishedAt?: string; views: number; viewsPerDayProxy: number; engagementRate: number | null; durationSeconds: number | null }>;
     } | undefined;
     const normalize = (value: string) => value.toLowerCase().normalize('NFKD')
-      .replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+      .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
     const cleanQuery = query.trim().slice(0, 120);
     const queryText = normalize(cleanQuery);
     const topics = (payload?.topics ?? []).filter(item => item.topic &&
