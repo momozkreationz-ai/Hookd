@@ -78,6 +78,10 @@ A phase is complete only when its documented acceptance criteria, automated test
 
 Turn the evidence-ranked four-week plan into a durable learning loop. Let creators promote recommended ideas into workspace-scoped experiments, record publication status and an HTTPS published URL, and capture creator-entered outcome notes. Reuse existing SavedWorkspaceItem records without schema migrations; enforce workspace membership and editor permissions. Do not infer results, request additional YouTube quota, add media storage, use paid AI, or activate hosting or billing.
 
+### 30. Creator experiment learning intelligence
+
+Summarize reviewed creator experiments into transparent, workspace-scoped descriptive patterns. Group only by the creator's existing content pillar and format, require at least three reviewed experiments with valid timestamped YouTube snapshot deltas per group, and normalize observed metric changes by elapsed hours before calculating medians. Show sample size, creator-entered note coverage, and explicit limitations. Keep insufficient samples visible as insufficient evidence; never infer causality, audience demand, forecasts, or lifetime growth. Reuse existing experiment records and snapshots only; no schema migrations, provider requests, paid AI, media storage, hosting, deployment, trials, or billing activation.
+
 ### 29. Experiment performance intelligence
 
 Connect published creator experiments to YouTube videos already indexed in the same workspace. Reuse the latest two stored YouTube metric snapshots to show observed views, likes, and comments changes only when the snapshots are at least one hour apart. Clearly distinguish unpublished, non-YouTube, unmatched, and insufficient-evidence states. Do not make additional YouTube API requests, create snapshots, infer causal impact, add schema migrations, use paid AI, or activate hosting, deployment, trials, or billing.
