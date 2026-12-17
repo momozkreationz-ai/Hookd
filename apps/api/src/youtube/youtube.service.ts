@@ -156,7 +156,12 @@ export class YouTubeService {
       const uploadsPlaylist = channelItem.contentDetails?.relatedPlaylists?.uploads;
       const candidateVideoIds: string[] = [];
       let pageToken: string | undefined;
-      const videoLimit = getYouTubeSyncVideoLimit(previousChannel?.lastSyncedAt ?? null);
+      // OAuth connection setup creates the channel row before the first sync,
+      // so channel.lastSyncedAt alone cannot identify a completed backfill.
+      const hasVideoHistory = previousChannel
+        ? (await this.prisma.youTubeVideo.count({ where: { channelId: previousChannel.id } })) > 0
+        : false;
+      const videoLimit = getYouTubeSyncVideoLimit(hasVideoHistory);
       while (uploadsPlaylist && candidateVideoIds.length < videoLimit) {
         const page = await youtube.playlistItems.list({
           part: ['contentDetails'], playlistId: uploadsPlaylist,
