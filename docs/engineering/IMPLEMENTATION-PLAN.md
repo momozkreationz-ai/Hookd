@@ -57,7 +57,7 @@ Cross-reference saved public competitor research, market-topic signals, and benc
 Remove upload workflows from the active product, disable media workers and storage access, make YouTube the only available launch platform, preserve historical schema safely, and align product documentation and UI. See the Phase 16 decision record for audit findings and acceptance criteria.
 
 ### 17. YouTube intelligence excellence
-Improve public creator/competitor discovery, channel-relative outlier detection, topic and keyword opportunity scoring, thumbnail/title research, historical trend quality, and quota-aware ingestion. Every score must expose its evidence, sample size, freshness, confidence, and limitations. Avoid downloading or storing video media.
+Reduce recurring YouTube API and database costs while improving research freshness. Cache competitor discovery for 12 hours and market-trend research for 6 hours, bypassing usage metering for fresh cache hits. Incrementally scan the newest uploads until the first known video, refresh a bounded set of recent known videos, and write metric snapshots only when values change. Then improve channel-relative outlier detection, topic/keyword opportunity scoring, thumbnail/title research using provider references only, and evidence transparency. Every score must expose its evidence, sample size, freshness, confidence, and limitations. Avoid downloading or storing video media.
 
 ## Phase exit requirements
 
@@ -65,4 +65,4 @@ A phase is complete only when its documented acceptance criteria, automated test
 
 ## Current product milestone
 
-Complete Phase 16 on the develop line without changing hosting or deployment. Then build Phase 17 as a separate, reviewable implementation milestone.
+Phase 16 is merged. Complete Phase 17 on the develop line without changing hosting or deployment; then continue the remaining YouTube intelligence quality work as separate reviewable milestones.
