@@ -76,6 +76,9 @@ Cache benchmark cohorts by workspace and reporting window for six hours. Return 
 ### 20. Phrase-aware YouTube topic and opportunity intelligence
 Extract adjacent two-word phrases as well as individual keywords from connected-channel and sampled public YouTube titles. Upgrade the market-trend cache payload version so stale unigram-only results are refreshed. Join channel topic evidence with cached public competitor and market-trend samples. Keep lifetime views/day proxies separate from observed snapshot velocity, omit unavailable score components rather than treating missing evidence as zero, and show score coverage and limitations. Expose phrase clusters, market trends, and evidence-qualified opportunities in Discover. Never claim search volume or demand from YouTube Data API title samples.
 
+### 21. Public video-level competitive intelligence
+Extend the six-hour YouTube market-trend research with a small cached sample of public video metadata: title, channel, publish date, public views/likes/comments, duration, and external thumbnail reference. Rank examples using an explicitly labeled lifetime views/day proxy, never as live velocity. Show examples alongside phrase trends to help creators study actual content packaging. Do not download or store video, audio, frame, or thumbnail media; do not infer private CTR, impressions, retention, or revenue.
+
 ## Current product milestone
 
-Phases 16 through 19 are merged. Phase 20 is the active development milestone: improve YouTube topic discovery and content-opportunity evidence without introducing new paid services, media storage, or hosting work. Hosting, deployment, trials, and billing activation remain out of scope.
+Phases 16 through 20 are merged. Phase 21 is the active development milestone: expose useful public video-level examples from existing YouTube research without additional search calls, media storage, or new paid infrastructure. Hosting, deployment, trials, and billing activation remain out of scope.
