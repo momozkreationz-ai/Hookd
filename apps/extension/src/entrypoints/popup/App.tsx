@@ -378,7 +378,7 @@ export default function App() {
         </section>
       <p role="status" style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
       <p style={{ color: '#71839c', fontSize: 10, lineHeight: 1.4 }}>The extension is a companion to Hookd's YouTube-first intelligence dashboard. It does not upload or store videos, scrape private Studio pages, or publish content.</p>
-      </>
+      </>}
     </main>
   );
 }
