@@ -92,12 +92,12 @@ export type ActionableContentPlanInput = {
   contentPillars: Array<{
     name: string;
     role: string;
-    evidence: { status: string; matchingVideos: number; source: string };
+    evidence: { status: string; matchingVideos?: number; source?: string };
     starterIdeas: Array<{ format: string; workingTitle: string; angle: string }>;
   }>;
   fourWeekStarterPlan: {
     suggestedCadence: { postsPerWeek: number; basis: string };
-    weeks: Array<{ week: number; focus: string; suggestedPosts: Array<{ pillar: string; format: string; idea: string }> }>;
+    weeks: Array<{ week: number; focus?: string; suggestedPosts: Array<{ pillar: string; format?: string; idea: string }> }>;
   };
 };
 
@@ -124,7 +124,7 @@ export function buildActionableContentPlan(strategy: ActionableContentPlanInput)
         format: idea.format,
         workingTitle: idea.workingTitle,
         angle: idea.angle,
-        evidence: { status, matchingVideos: Math.max(0, pillar.evidence.matchingVideos || 0), source: pillar.evidence.source },
+        evidence: { status, matchingVideos: Math.max(0, pillar.evidence.matchingVideos ?? 0), source: pillar.evidence.source ?? 'creator_strategy' },
         experimentPriority: score,
         priorityLabel: score >= 75 ? 'CHANNEL_EVIDENCE' : score >= 60 ? 'PUBLIC_CONTEXT' : 'HYPOTHESIS',
         rationale: status === 'observed_in_connected_channel'
@@ -138,15 +138,15 @@ export function buildActionableContentPlan(strategy: ActionableContentPlanInput)
 
   const weeks = strategy.fourWeekStarterPlan.weeks.map((week) => ({
     week: week.week,
-    focus: week.focus,
+    focus: week.focus ?? `Week ${week.week} content experiments`,
     posts: week.suggestedPosts.map((post, index) => {
-      const matching = ideas.find((idea) => idea.pillar === post.pillar && idea.format === post.format)
+      const matching = ideas.find((idea) => idea.pillar === post.pillar && idea.format === (post.format ?? 'Flexible format'))
         ?? ideas.find((idea) => idea.pillar === post.pillar)
         ?? ideas[index % Math.max(ideas.length, 1)];
       return {
         sequence: index + 1,
         pillar: post.pillar,
-        format: post.format,
+        format: post.format ?? 'Flexible format',
         workingTitle: matching?.workingTitle ?? post.idea,
         angle: matching?.angle ?? post.idea,
         evidenceStatus: matching?.evidence.status ?? 'profile_hypothesis_only',
