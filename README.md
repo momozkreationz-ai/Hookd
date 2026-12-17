@@ -47,6 +47,6 @@ Core data infrastructure is PostgreSQL with pgvector. Redis/BullMQ is used only 
 
 ## Project status
 
-The YouTube data, creator discovery, audience/growth, competitor research, and advanced intelligence foundations are present. The current realignment disables creator video ingestion and secondary-platform connections while preserving their historical schema and code for a safe, non-destructive transition. Development continues independently of hosting and deployment.
+The YouTube data, creator discovery, audience/growth, competitor research, and advanced intelligence foundations are present. Creator video ingestion and secondary-platform connections are disabled; historical schema is preserved non-destructively. Phase 17 adds quota-aware research caching, incremental upload-playlist scanning, and metric-snapshot deduplication. Development continues independently of hosting and deployment.
 
 See the Phase 16 architecture audit at docs/engineering/PHASE-16-YOUTUBE-FIRST-MEDIA-FREE-REALIGNMENT.md and the engineering implementation plan at docs/engineering/IMPLEMENTATION-PLAN.md.

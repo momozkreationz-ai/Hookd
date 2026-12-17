@@ -107,7 +107,18 @@ export class YouTubeService {
       create: { workspaceId, credentialId, platformId: item.id, ...data },
       update: { credentialId, ...data },
     });
-    await this.prisma.youTubeChannelSnapshot.create({ data: { channelId: channel.id, viewCount: data.viewCount, subscriberCount: data.subscriberCount, videoCount: data.videoCount, hiddenSubscriberCount: data.hiddenSubscriberCount } });
+    const latestSnapshot = await this.prisma.youTubeChannelSnapshot.findFirst({
+      where: { channelId: channel.id }, orderBy: { capturedAt: 'desc' },
+    });
+    if (!latestSnapshot || latestSnapshot.viewCount !== data.viewCount
+      || latestSnapshot.subscriberCount !== data.subscriberCount
+      || latestSnapshot.videoCount !== data.videoCount
+      || latestSnapshot.hiddenSubscriberCount !== data.hiddenSubscriberCount) {
+      await this.prisma.youTubeChannelSnapshot.create({ data: {
+        channelId: channel.id, viewCount: data.viewCount, subscriberCount: data.subscriberCount,
+        videoCount: data.videoCount, hiddenSubscriberCount: data.hiddenSubscriberCount,
+      } });
+    }
     return channel;
   }
   private async authorizedClient(workspaceId: string) {
@@ -132,10 +143,14 @@ export class YouTubeService {
     if (!credential || credential.revokedAt) return { connected: false };
     return { connected: true, googleAccountEmail: credential.googleAccountEmail, channels: credential.channels.map(c => ({ ...c, subscriberCount: c.subscriberCount?.toString() ?? null, viewCount: c.viewCount.toString(), videoCount: c.videoCount.toString() })) };
   }
+  private youtubeClient(client: any) {
+    return google.youtube({ version: 'v3', auth: client });
+  }
+
   async syncChannel(userId: string, workspaceId: string) {
     await this.membership(userId, workspaceId);
     const { client, credential } = await this.authorizedClient(workspaceId);
-    const youtube = google.youtube({ version: 'v3', auth: client });
+    const youtube = this.youtubeClient(client);
     const run = await this.prisma.youTubeSyncRun.create({ data: { workspaceId, status: 'RUNNING', startedAt: new Date() } });
     let quotaUnits = 0;
     try {
@@ -145,38 +160,110 @@ export class YouTubeService {
       if (!channelItem?.id) throw new BadRequestException('No YouTube channel was returned for this account');
       const channel = await this.saveChannel(workspaceId, credential.id, channelItem);
       await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { channelId: channel.id } });
+
+      // Read the recent known IDs and latest metric observations once. The uploads
+      // playlist is newest-first, so the first known item is a safe incremental stop.
+      const knownRows = await this.prisma.youTubeVideo.findMany({
+        where: { channelId: channel.id },
+        orderBy: { publishedAt: 'desc' },
+        take: 500,
+        include: { snapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } },
+      });
+      const knownByPlatformId = new Map(knownRows.map(row => [row.platformId, row] as const));
       const uploadsPlaylist = channelItem.contentDetails?.relatedPlaylists?.uploads;
-      let videoIds: string[] = [];
+      const newVideoIds: string[] = [];
+      const newVideoIdSet = new Set<string>();
       let pageToken: string | undefined;
-      while (uploadsPlaylist && videoIds.length < 200) {
-        const page = await youtube.playlistItems.list({ part: ['contentDetails'], playlistId: uploadsPlaylist, maxResults: 50, pageToken });
+      while (uploadsPlaylist && newVideoIds.length < 200) {
+        const page = await youtube.playlistItems.list({
+          part: ['contentDetails'], playlistId: uploadsPlaylist, maxResults: 50, pageToken,
+        });
         quotaUnits += 1;
-        videoIds.push(...(page.data.items ?? []).map(v => v.contentDetails?.videoId).filter((id): id is string => Boolean(id)));
-        pageToken = page.data.nextPageToken ?? undefined;
-        if (!pageToken) break;
+        let reachedKnownVideo = false;
+        for (const item of page.data.items ?? []) {
+          const id = item.contentDetails?.videoId;
+          if (!id) continue;
+          if (knownByPlatformId.has(id)) {
+            reachedKnownVideo = true;
+            break;
+          }
+          if (!newVideoIdSet.has(id)) {
+            newVideoIdSet.add(id);
+            newVideoIds.push(id);
+          }
+          if (newVideoIds.length >= 200) break;
+        }
+        const nextPageToken = page.data.nextPageToken ?? undefined;
+        if (reachedKnownVideo || !nextPageToken || newVideoIds.length >= 200) break;
+        pageToken = nextPageToken;
       }
+
+      // Refresh up to 50 recent known videos alongside newly discovered uploads.
+      // This keeps recent performance snapshots current without rescanning the full library.
+      const refreshCount = Math.max(0, 50 - newVideoIds.length);
+      const refreshIds = knownRows.slice(0, refreshCount).map(row => row.platformId);
+      const videoIds = [...new Set([...newVideoIds, ...refreshIds])].slice(0, 200);
+      let processedCount = 0;
+      let snapshotsCreated = 0;
+      let snapshotsSkipped = 0;
       for (let i = 0; i < videoIds.length; i += 50) {
         const ids = videoIds.slice(i, i + 50);
-        const response = await youtube.videos.list({ part: ['snippet', 'contentDetails', 'statistics', 'status'], id: ids, maxResults: 50 });
+        const response = await youtube.videos.list({
+          part: ['snippet', 'contentDetails', 'statistics', 'status'], id: ids, maxResults: 50,
+        });
         quotaUnits += 1;
         for (const video of response.data.items ?? []) {
           if (!video.id) continue;
           const snippet = video.snippet;
           const stats = video.statistics;
           const data = {
-            title: snippet?.title ?? 'Untitled video', description: snippet?.description ?? null, publishedAt: dateOrNull(snippet?.publishedAt),
-            durationSeconds: durationSeconds(video.contentDetails?.duration), thumbnailUrl: snippet?.thumbnails?.high?.url ?? snippet?.thumbnails?.default?.url ?? null,
-            categoryId: snippet?.categoryId ?? null, tags: snippet?.tags ?? [], privacyStatus: video.status?.privacyStatus ?? null, lastSyncedAt: new Date(),
+            title: snippet?.title ?? 'Untitled video', description: snippet?.description ?? null,
+            publishedAt: dateOrNull(snippet?.publishedAt), durationSeconds: durationSeconds(video.contentDetails?.duration),
+            thumbnailUrl: snippet?.thumbnails?.high?.url ?? snippet?.thumbnails?.default?.url ?? null,
+            categoryId: snippet?.categoryId ?? null, tags: snippet?.tags ?? [],
+            privacyStatus: video.status?.privacyStatus ?? null, lastSyncedAt: new Date(),
           };
-          const saved = await this.prisma.youTubeVideo.upsert({ where: { channelId_platformId: { channelId: channel.id, platformId: video.id } }, create: { channelId: channel.id, platformId: video.id, ...data }, update: { ...data } });
-          await this.prisma.youTubeVideoSnapshot.create({ data: { videoId: saved.id, viewCount: toBigInt(stats?.viewCount), likeCount: stats?.likeCount ? toBigInt(stats.likeCount) : null, commentCount: stats?.commentCount ? toBigInt(stats.commentCount) : null } });
+          const saved = await this.prisma.youTubeVideo.upsert({
+            where: { channelId_platformId: { channelId: channel.id, platformId: video.id } },
+            create: { channelId: channel.id, platformId: video.id, ...data },
+            update: { ...data },
+          });
+          processedCount += 1;
+          const viewCount = toBigInt(stats?.viewCount);
+          const likeCount = stats?.likeCount === undefined || stats.likeCount === null ? null : toBigInt(stats.likeCount);
+          const commentCount = stats?.commentCount === undefined || stats.commentCount === null ? null : toBigInt(stats.commentCount);
+          const latest = knownByPlatformId.get(video.id)?.snapshots?.[0];
+          if (!latest || latest.viewCount !== viewCount || latest.likeCount !== likeCount || latest.commentCount !== commentCount) {
+            await this.prisma.youTubeVideoSnapshot.create({
+              data: { videoId: saved.id, viewCount, likeCount, commentCount },
+            });
+            snapshotsCreated += 1;
+          } else {
+            snapshotsSkipped += 1;
+          }
         }
       }
-      await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { status: 'SUCCEEDED', quotaUnits, videosFetched: videoIds.length, completedAt: new Date() } });
-      await this.prisma.auditLog.create({ data: { workspaceId, actorUserId: userId, action: 'youtube.channel.synced', resource: 'youtube_channel', resourceId: channel.id, metadata: { videosFetched: videoIds.length, quotaUnits } } });
-      return { success: true, channel: { id: channel.id, platformId: channel.platformId, title: channel.title }, videosFetched: videoIds.length, quotaUnits };
+      await this.prisma.youTubeSyncRun.update({
+        where: { id: run.id },
+        data: { status: 'SUCCEEDED', quotaUnits, videosFetched: processedCount, completedAt: new Date() },
+      });
+      await this.prisma.auditLog.create({
+        data: {
+          workspaceId, actorUserId: userId, action: 'youtube.channel.synced',
+          resource: 'youtube_channel', resourceId: channel.id,
+          metadata: { videosFetched: processedCount, newVideosDiscovered: newVideoIds.length, snapshotsCreated, snapshotsSkipped, quotaUnits },
+        },
+      });
+      return {
+        success: true, channel: { id: channel.id, platformId: channel.platformId, title: channel.title },
+        videosFetched: processedCount, newVideosDiscovered: newVideoIds.length,
+        snapshotsCreated, snapshotsSkipped, quotaUnits,
+      };
     } catch (error) {
-      await this.prisma.youTubeSyncRun.update({ where: { id: run.id }, data: { status: 'FAILED', quotaUnits, errorCode: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN', completedAt: new Date() } });
+      await this.prisma.youTubeSyncRun.update({
+        where: { id: run.id },
+        data: { status: 'FAILED', quotaUnits, errorCode: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN', completedAt: new Date() },
+      });
       throw error;
     }
   }
