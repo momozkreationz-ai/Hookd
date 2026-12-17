@@ -9,12 +9,13 @@ const {
 } = require('../dist/youtube/youtube-sync-plan');
 
 test('first YouTube sync uses a bounded historical backfill', () => {
-  assert.equal(getYouTubeSyncVideoLimit(null), YOUTUBE_INITIAL_SYNC_VIDEO_LIMIT);
+  // A channel may already exist from OAuth connection before its first sync.
+  assert.equal(getYouTubeSyncVideoLimit(false), YOUTUBE_INITIAL_SYNC_VIDEO_LIMIT);
   assert.equal(YOUTUBE_INITIAL_SYNC_VIDEO_LIMIT, 200);
 });
 
 test('incremental sync checks only the newest upload window', () => {
-  assert.equal(getYouTubeSyncVideoLimit(new Date('2026-12-16T00:00:00.000Z')), YOUTUBE_INCREMENTAL_SYNC_VIDEO_LIMIT);
+  assert.equal(getYouTubeSyncVideoLimit(true), YOUTUBE_INCREMENTAL_SYNC_VIDEO_LIMIT);
   assert.equal(YOUTUBE_INCREMENTAL_SYNC_VIDEO_LIMIT, 50);
 });
 
