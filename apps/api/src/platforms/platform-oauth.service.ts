@@ -76,11 +76,11 @@ export class PlatformOAuthService {
   }
 
   async callback(platform: CreatorPlatform, code: string, state: string, error?: string) {
-    this.assertSecondaryPlatformEnabled();
     if (error) throw new UnauthorizedException('Platform authorization was not granted');
     if (!code || !state) throw new BadRequestException('OAuth code and state are required');
     const record = await this.prisma.platformOAuthState.findUnique({ where: { stateHash: hash(state) } });
     if (!record || record.platform !== platform || record.consumedAt || record.expiresAt <= new Date()) throw new UnauthorizedException('Platform authorization state is invalid, expired, or already used');
+    this.assertSecondaryPlatformEnabled();
     const providerConfig = this.config(platform);
     const claimed = await this.prisma.platformOAuthState.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
     if (claimed.count !== 1) throw new UnauthorizedException('Platform authorization state has already been used');
@@ -246,8 +246,8 @@ export class PlatformOAuthService {
   }
 
   async syncMedia(userId: string, workspaceId: string, accountId: string) {
-    this.assertSecondaryPlatformEnabled();
     await this.membership(userId, workspaceId);
+    this.assertSecondaryPlatformEnabled();
     const account = await this.prisma.platformAccount.findFirst({ where: { id: accountId, workspaceId, revokedAt: null } });
     if (!account) throw new NotFoundException('Connected platform account not found');
     const accessToken = await this.getUsableAccessToken(account);
