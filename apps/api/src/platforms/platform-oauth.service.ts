@@ -12,6 +12,10 @@ type ProviderProfile = { id?: string | number; user_id?: string | number; open_i
 export class PlatformOAuthService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private assertSecondaryPlatformEnabled(): void {
+    throw new ServiceUnavailableException('TikTok and Instagram are scheduled after the YouTube-first Hookd release. Their connection and synchronization endpoints are currently disabled.');
+  }
+
   private config(platform: CreatorPlatform) {
     if (platform === 'TIKTOK') {
       const { TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, TIKTOK_REDIRECT_URI } = process.env;
@@ -55,6 +59,7 @@ export class PlatformOAuthService {
 
   async authorizationUrl(userId: string, workspaceId: string, platform: CreatorPlatform) {
     await this.membership(userId, workspaceId);
+    this.assertSecondaryPlatformEnabled();
     const config = this.config(platform);
     const state = randomBytes(32).toString('base64url');
     await this.prisma.platformOAuthState.create({
@@ -78,6 +83,7 @@ export class PlatformOAuthService {
     const providerConfig = this.config(platform);
     const claimed = await this.prisma.platformOAuthState.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
     if (claimed.count !== 1) throw new UnauthorizedException('Platform authorization state has already been used');
+    this.assertSecondaryPlatformEnabled();
 
     const token = await this.exchangeCode(platform, code, {
       ...providerConfig,
@@ -241,6 +247,7 @@ export class PlatformOAuthService {
 
   async syncMedia(userId: string, workspaceId: string, accountId: string) {
     await this.membership(userId, workspaceId);
+    this.assertSecondaryPlatformEnabled();
     const account = await this.prisma.platformAccount.findFirst({ where: { id: accountId, workspaceId, revokedAt: null } });
     if (!account) throw new NotFoundException('Connected platform account not found');
     const accessToken = await this.getUsableAccessToken(account);

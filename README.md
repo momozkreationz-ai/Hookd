@@ -6,20 +6,31 @@
 
 Hookd helps creators and agencies understand creator and video performance, research competitors, discover trends and underserved content opportunities, and make better publishing decisions.
 
-The initial platform focus is YouTube. Planned capabilities include creator and channel intelligence, niche discovery, outlier detection, trend analysis, competitor research, AI recommendations, agency workspaces, and the flagship **Upload Intelligence** workflow delivered through a Chrome extension.
+**Launch strategy: YouTube first.** The first release focuses on YouTube channel intelligence, public video research, niche discovery, outlier detection, competitor benchmarking, keyword/topic opportunities, audience insights where authorized, and evidence-based AI recommendations. TikTok and Instagram follow after the YouTube release.
+
+Hookd analyzes platform-published content and authorized platform data. It does not accept creator video uploads, download competitor videos, host video files, or retain extracted audio/frames. The Chrome extension is a companion for creator intelligence, not a video-upload tool.
 
 ## Repository architecture
 
 This repository is a coordinated monorepo:
 
-- apps/web — Next.js dashboard
-- apps/api — NestJS central API, Prisma database schema/migrations, and BullMQ worker entry point
-- apps/extension — WXT Chrome extension
+- apps/web — Next.js creator intelligence dashboard
+- apps/api — NestJS central API, Prisma database schema/migrations, and worker entry point
+- apps/extension — WXT Chrome extension companion
+- apps/mobile — future mobile client
 - packages/* — shared TypeScript contracts, clients, UI, and configuration as they are introduced
 - infrastructure/docker — local development and production Docker Compose definitions
-- docs/* — architecture, security, API, engineering, and deployment documentation
+- docs/* — architecture, security, API, engineering, and operational documentation
 
-Core infrastructure: PostgreSQL with pgvector, Redis/BullMQ, S3-compatible media storage, Docker Compose, Caddy, and GitHub Actions. Railway remains documented as an optional provider-specific deployment path; the initial staging target is a self-hosted free-tier VM.
+Core data infrastructure is PostgreSQL with pgvector. Redis/BullMQ is used only where background work is required. **S3-compatible video storage is not part of the YouTube-first architecture and no object-storage bucket or credentials are required.**
+
+## Data handling
+
+- Persist channel/video metadata, timestamped performance observations, authorized creator analytics, research results, and recommendations.
+- Encrypt OAuth credentials and enforce workspace isolation.
+- Keep provider attribution, collection time, metric availability, and limitations with research and analytics.
+- Store external thumbnail/permalink references as metadata; do not copy the underlying media.
+- Respect platform API access, quota, privacy, and retention policies.
 
 ## Engineering principles
 
@@ -28,13 +39,14 @@ Core infrastructure: PostgreSQL with pgvector, Redis/BullMQ, S3-compatible media
 3. Isolate customer data by workspace.
 4. Use documented, authorized platform integrations.
 5. Treat historical metrics as timestamped observations with provenance.
-6. Meter expensive AI and media-processing operations.
+6. Meter expensive API and AI operations; optimize provider quota usage.
 7. Test meaningful changes automatically in CI.
 8. Never represent planned functionality as implemented.
 9. Keep production secrets out of source control.
+10. Do not provision paid infrastructure or activate cloud billing without explicit approval.
 
 ## Project status
 
-The repository contains the active web, API, extension, database and upload-worker foundations. Production deployment is being prepared as a provider-neutral Docker Compose stack so staging can run without a Railway paid plan.
+The YouTube data, creator discovery, audience/growth, competitor research, and advanced intelligence foundations are present. The current realignment disables creator video ingestion and secondary-platform connections while preserving their historical schema and code for a safe, non-destructive transition. Development continues independently of hosting and deployment.
 
-See the [self-hosted free-tier deployment runbook](docs/deployment/SELF-HOSTED-FREE-TIER.md) for the current deployment target and the [engineering implementation plan](docs/engineering/IMPLEMENTATION-PLAN.md) for the wider roadmap.
+See the Phase 16 architecture audit at docs/engineering/PHASE-16-YOUTUBE-FIRST-MEDIA-FREE-REALIGNMENT.md and the engineering implementation plan at docs/engineering/IMPLEMENTATION-PLAN.md.
