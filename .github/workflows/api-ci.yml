@@ -11,7 +11,7 @@ on:
       - "tsconfig.base.json"
       - ".github/workflows/api-ci.yml"
   push:
-    branches: [develop, main]
+    branches: [main]
     paths:
       - "apps/api/**"
       - "scripts/deploy/**"

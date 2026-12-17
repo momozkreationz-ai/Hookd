@@ -6,7 +6,7 @@ on:
       - "apps/mobile/**"
       - ".github/workflows/mobile-ci.yml"
   push:
-    branches: [develop, main]
+    branches: [main]
     paths:
       - "apps/mobile/**"
       - ".github/workflows/mobile-ci.yml"

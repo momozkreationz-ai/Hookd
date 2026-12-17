@@ -6,7 +6,6 @@ on:
       - "apps/web/**"
       - "infrastructure/docker/**"
       - "scripts/deploy/**"
-      - "docs/engineering/**"
       - ".env.production.example"
       - ".dockerignore"
       - ".github/workflows/deployment-ci.yml"
@@ -14,7 +13,7 @@ on:
       - "pnpm-workspace.yaml"
       - "tsconfig.base.json"
   push:
-    branches: [develop, main]
+    branches: [main]
     paths:
       - "apps/api/**"
       - "apps/web/**"
