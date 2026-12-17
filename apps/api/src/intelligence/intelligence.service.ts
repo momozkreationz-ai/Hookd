@@ -213,7 +213,7 @@ export class IntelligenceService {
     ]);
     const researchResult = research?.result as { candidates?: Array<{ channelId: string; title: string; description: string }> } | undefined;
     const trendResult = trendResearch?.result as { cacheVersion?: number; topics?: Array<{ topic: string; topicType?: string; currentVideoCount?: number; currentChannelCount?: number; publishingChange?: number | null; status?: string }> } | undefined;
-    const hasCurrentTrendResearch = trendResult?.cacheVersion === 3;
+    const hasCurrentTrendResearch = trendResult?.cacheVersion === 4;
     const competitors = researchResult?.candidates ?? [];
     const marketTopics = hasCurrentTrendResearch ? trendResult?.topics ?? [] : [];
     const groups = new Map<string, { count: number; totalViews: number; viewsPerDay: number[]; observedVelocities: number[]; examples: string[]; sourceRefs: string[] }>();

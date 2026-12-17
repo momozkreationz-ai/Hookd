@@ -56,11 +56,13 @@ test('market trends returns a fresh cached analysis without repeating expensive 
     id: 'research-trends-1',
     collectedAt: new Date(collectedAt),
     result: {
-      cacheVersion: 3,
+      cacheVersion: 4,
       windowDays: 30,
       comparisonWindow: 'preceding 30 days',
       cohortSize: 6,
       videosAnalyzed: 180,
+      sampledVideoCount: 1,
+      topVideos: [{ videoId: 'public-video-1', title: 'Example public title', viewsPerDayProxy: 120 }],
       quotaUnits: 606,
       collectedAt,
       coverage: 'multi_channel_public_sample',
@@ -76,6 +78,8 @@ test('market trends returns a fresh cached analysis without repeating expensive 
   assert.equal(result.cachedQuotaUnits, 606);
   assert.equal(result.cohortSize, 6);
   assert.equal(result.topics[0].topic, 'tutorials');
+  assert.equal(result.topVideos[0].videoId, 'public-video-1');
+  assert.equal(result.sampledVideoCount, 1);
   assert.equal(fixture.usageLimitCalls, 0);
   assert.equal(fixture.usageMeterCalls, 0);
   assert.equal(fixture.lookupArgs.where.researchType, 'MARKET_TRENDS');

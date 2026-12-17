@@ -23,7 +23,7 @@ function makeService(videos) {
   };
   const trendResearch = {
     id: 'market-trends-1', collectedAt: latestAt,
-    result: { cacheVersion: 3, topics: [{ topic: 'video editing', topicType: 'phrase', currentVideoCount: 20, currentChannelCount: 3, publishingChange: 0.8, status: 'accelerating' }] },
+    result: { cacheVersion: 4, topics: [{ topic: 'video editing', topicType: 'phrase', currentVideoCount: 20, currentChannelCount: 3, publishingChange: 0.8, status: 'accelerating' }] },
   };
   const prisma = {
     workspaceMembership: { findUnique: async () => ({ workspace: { status: 'ACTIVE' } }) },

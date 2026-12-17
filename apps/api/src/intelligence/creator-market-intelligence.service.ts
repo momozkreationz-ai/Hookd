@@ -236,9 +236,10 @@ export class CreatorMarketIntelligenceService {
       const payload = cached.result as {
         cacheVersion?: number; windowDays: number; comparisonWindow: string; cohortSize: number; videosAnalyzed: number;
         quotaUnits: number; collectedAt: string; coverage: string; topics: unknown[];
+        sampledVideoCount?: number; topVideos?: Array<{ videoId: string; title: string; channelTitle: string; viewsPerDayProxy: number }>;
         methodology: string; limitations: string[];
       };
-      if (payload.cacheVersion === 3) {
+      if (payload.cacheVersion === 4 && Array.isArray(payload.topVideos)) {
         const { cacheVersion: _cacheVersion, ...publicPayload } = payload;
         return { researchId: cached.id, ...publicPayload, quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits, cacheHit: true };
       }
@@ -256,17 +257,21 @@ export class CreatorMarketIntelligenceService {
     const current = new Map<string, { videos: Set<string>; views: number; examples: string[]; channels: Set<string> }>();
     const previous = new Map<string, { videos: Set<string>; views: number; examples: string[]; channels: Set<string> }>();
     let quotaUnits = 0, collectedVideos = 0;
+    const sampledVideos: Array<{ videoId: string; channelId: string; channelTitle: string; title: string; publishedAt: string; thumbnailUrl: string | null; views: number; likes: number | null; comments: number | null; durationSeconds: number | null; viewsPerDayProxy: number; engagementRate: number | null; titleLength: number }> = [];
     for (const channelId of channels.slice(0, 6)) {
       const result = await youtube.search.list({ part: ['snippet'], channelId, type: ['video'], order: 'date',
         publishedAfter: new Date(previousStart).toISOString(), maxResults: 50 });
       quotaUnits += 100;
       const items = (result.data.items ?? []).filter(item => Boolean(item.id?.videoId && item.snippet?.publishedAt));
       const ids = items.map(item=>item.id!.videoId!);
-      const stats = new Map<string, number>();
+      const stats = new Map<string, { views: number; likes: number | null; comments: number | null; durationSeconds: number | null }>();
       for (let i=0;i<ids.length;i+=50) {
-        const detail = await youtube.videos.list({ part:['statistics'], id:ids.slice(i,i+50), maxResults:50 });
+        const detail = await youtube.videos.list({ part:['statistics','contentDetails'], id:ids.slice(i,i+50), maxResults:50 });
         quotaUnits += 1;
-        for (const video of detail.data.items ?? []) if (video.id) stats.set(video.id, num(video.statistics?.viewCount) ?? 0);
+        for (const video of detail.data.items ?? []) if (video.id) stats.set(video.id, {
+          views: num(video.statistics?.viewCount) ?? 0, likes: num(video.statistics?.likeCount),
+          comments: num(video.statistics?.commentCount), durationSeconds: duration(video.contentDetails?.duration),
+        });
       }
       for (const item of items) {
         const id = item.id!.videoId!, published = new Date(item.snippet!.publishedAt!).getTime();
@@ -274,10 +279,22 @@ export class CreatorMarketIntelligenceService {
         collectedVideos++;
         const target = published >= currentStart ? current : previous;
         const title = item.snippet?.title ?? '';
+        const metrics = stats.get(id) ?? { views: 0, likes: null, comments: null, durationSeconds: null };
+        const viewsPerDayProxy = metrics.views / Math.max(1, (now - published) / day);
+        const engagementRate = metrics.views > 0 && metrics.likes !== null && metrics.comments !== null
+          ? Number(((metrics.likes + metrics.comments) / metrics.views).toFixed(5)) : null;
+        sampledVideos.push({
+          videoId: id, channelId, channelTitle: item.snippet?.channelTitle ?? 'Public channel',
+          title, publishedAt: new Date(published).toISOString(),
+          thumbnailUrl: item.snippet?.thumbnails?.high?.url ?? item.snippet?.thumbnails?.medium?.url ?? item.snippet?.thumbnails?.default?.url ?? null,
+          views: metrics.views, likes: metrics.likes, comments: metrics.comments,
+          durationSeconds: metrics.durationSeconds, viewsPerDayProxy: Number(viewsPerDayProxy.toFixed(2)),
+          engagementRate, titleLength: title.length,
+        });
         const phrases = extractTopicTerms(title, MARKET_TOPIC_STOP_WORDS);
         for (const phrase of phrases) {
           const value = target.get(phrase) ?? { videos:new Set<string>(), views:0, examples:[], channels:new Set<string>() };
-          value.videos.add(id); value.channels.add(channelId); value.views += stats.get(id) ?? 0;
+          value.videos.add(id); value.channels.add(channelId); value.views += metrics.views;
           if (value.examples.length<3) value.examples.push(title);
           target.set(phrase,value);
         }
@@ -292,12 +309,14 @@ export class CreatorMarketIntelligenceService {
         status:!prior?.videos.size?'new_or_insufficient_baseline':delta!==null&&delta>=0.5&&value.videos.size>=3?'accelerating':'observed',
         exampleTitles:value.examples };
     }).sort((a,b)=>(b.publishingChange??-1)-(a.publishingChange??-1)).slice(0,40);
+    const topVideos = sampledVideos.sort((a,b)=>b.viewsPerDayProxy-a.viewsPerDayProxy).slice(0,30);
     const payload = {
-      cacheVersion: 3, windowDays, comparisonWindow: `preceding ${windowDays} days`, cohortSize: channels.length,
-      videosAnalyzed: collectedVideos, quotaUnits, collectedAt: new Date(now).toISOString(),
+      cacheVersion: 4, windowDays, comparisonWindow: `preceding ${windowDays} days`, cohortSize: channels.length,
+      videosAnalyzed: collectedVideos, sampledVideoCount: sampledVideos.length, topVideos,
+      quotaUnits, collectedAt: new Date(now).toISOString(),
       coverage: channels.length > 1 ? 'multi_channel_public_sample' : 'single_channel_sample', topics,
-      methodology: 'Extracts individual keywords and adjacent two-word phrases from sampled public YouTube titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.',
-      limitations: ['Search results are relevance-ranked and do not cover the full YouTube market.', 'Topic extraction uses adjacent lexical bigrams; synonyms and semantically related phrases may still be split.', 'A 50% increase with at least three current-window videos is an acceleration signal, not proof of demand.', 'Competitor public lifetime views are not historical view snapshots.'],
+      methodology: 'Extracts individual keywords and adjacent two-word phrases from sampled public YouTube titles across the connected channel and up to five discovered comparable candidates. Also returns public video metadata examples ranked by lifetime views/day proxy; this is not real-time velocity or private Studio performance.',
+      limitations: ['Search results are relevance-ranked and do not cover the full YouTube market.', 'Topic extraction uses adjacent lexical bigrams; synonyms and semantically related phrases may still be split.', 'A 50% increase with at least three current-window videos is an acceleration signal, not proof of demand.', 'Competitor public lifetime views are not historical view snapshots.', 'Views/day is an age-adjusted lifetime proxy, not current velocity. CTR, impressions, retention and private revenue are not available for competitor videos.', 'Thumbnail URLs are external YouTube references; Hookd does not download or store thumbnail or video media.'],
     };
     const record = await this.saveResearch(workspaceId, userId, 'MARKET_TRENDS', String(windowDays), payload, MARKET_TRENDS_CACHE_TTL_MS);
     await this.meterResearch(workspaceId, record.id, 'research.market_trends');
