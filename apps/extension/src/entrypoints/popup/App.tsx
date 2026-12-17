@@ -118,15 +118,6 @@ export default function App() {
   }, [session?.accessToken, workspaceId]);
 
   useEffect(() => {
-    if (!session?.accessToken || !workspaceId) { setHistory([]); return; }
-    let active = true;
-    void request<{ items: Analysis[] }>(`/upload-intelligence/workspaces/${workspaceId}/analyses`, session.accessToken)
-      .then(result => { if (active) setHistory(result.items || []); })
-      .catch(error => { if (active) setMessage(error instanceof Error ? error.message : 'Could not load analysis history.'); });
-    return () => { active = false; };
-  }, [session?.accessToken, workspaceId]);
-
-  useEffect(() => {
     if (!analysis || !session?.accessToken || ['COMPLETED', 'FAILED', 'CANCELLED'].includes(analysis.status)) return;
     const timer = window.setInterval(() => {
       void refreshAnalysis(analysis.id).catch(error => setMessage(error instanceof Error ? error.message : 'Could not refresh analysis.'));
@@ -317,8 +308,8 @@ export default function App() {
   return (
     <main style={{ width: 370, maxHeight: 620, overflowY: 'auto', padding: 16, boxSizing: 'border-box', color: '#e8efff', background: '#0b1220', fontFamily: 'Arial, sans-serif' }}>
       <p style={{ color: '#64a8ff', fontWeight: 700, letterSpacing: 2, margin: 0 }}>HOOKD</p>
-      <h1 style={{ fontSize: 21, margin: '7px 0' }}>Upload Intelligence</h1>
-      <p style={{ color: '#a8b6cc', fontSize: 12, lineHeight: 1.5 }}>Creator-authorized video analysis. Nothing is published or changed in YouTube Studio.</p>
+      <h1 style={{ fontSize: 21, margin: '7px 0' }} >Hookd Intelligence</h1>
+      <p style={{ color: '#a8b6cc', fontSize: 12, lineHeight: 1.5 }}>Your YouTube-first creator intelligence companion. Explore channel insights and discover content opportunities without uploading or storing video files.</p>
       {!session ? (mfaChallengeToken || mfaSetupToken ? <form onSubmit={verifyMfa}>
         <strong style={{ fontSize: 13 }}>{mfaSetupToken ? 'Secure your account with MFA' : 'Verify your identity'}</strong>
         {mfaSecret && <p style={{ color: '#a8b6cc', fontSize: 11 }}>Add this setup key to your authenticator app: <b>{mfaSecret}</b></p>}
