@@ -12,7 +12,12 @@ type ProviderProfile = { id?: string | number; user_id?: string | number; open_i
 export class PlatformOAuthService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private assertSecondaryPlatformEnabled(): void {
+    throw new ServiceUnavailableException('TikTok and Instagram are scheduled after the YouTube-first Hookd release. Their connection and synchronization endpoints are currently disabled.');
+  }
+
   private config(platform: CreatorPlatform) {
+    this.assertSecondaryPlatformEnabled();
     if (platform === 'TIKTOK') {
       const { TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, TIKTOK_REDIRECT_URI } = process.env;
       if (!TIKTOK_CLIENT_KEY || !TIKTOK_CLIENT_SECRET || !TIKTOK_REDIRECT_URI) throw new ServiceUnavailableException('TikTok Login Kit credentials and redirect URI are not configured');
@@ -240,6 +245,7 @@ export class PlatformOAuthService {
   }
 
   async syncMedia(userId: string, workspaceId: string, accountId: string) {
+    this.assertSecondaryPlatformEnabled();
     await this.membership(userId, workspaceId);
     const account = await this.prisma.platformAccount.findFirst({ where: { id: accountId, workspaceId, revokedAt: null } });
     if (!account) throw new NotFoundException('Connected platform account not found');
