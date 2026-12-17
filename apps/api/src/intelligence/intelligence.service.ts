@@ -240,7 +240,7 @@ export class IntelligenceService {
       const matchingPublicVideos = publicVideos.filter(video => topicTerms(video.title).includes(topic));
       const publicChannels = new Set(matchingPublicVideos.map(video => video.channelId));
       const medianObservedVelocity = value.observedVelocities.length ? medianNumber(value.observedVelocities) : null;
-      const relativeObservedVelocity = medianObservedVelocity !== null && baseline > 0 ? medianObservedVelocity / baseline : null;
+      const relativeObservedVelocity = medianObservedVelocity !== null && value.observedVelocities.length >= 2 && baseline > 0 ? medianObservedVelocity / baseline : null;
       const marketVideoCount = marketSignal?.currentVideoCount ?? matchingPublicVideos.length;
       const marketChannelCount = marketSignal?.currentChannelCount ?? publicChannels.size;
       const titlePatterns = matchingPublicVideos.map(video => {
