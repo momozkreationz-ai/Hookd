@@ -91,7 +91,7 @@ export class CreatorMarketIntelligenceService {
     if (!channelIds.length) {
       const record = await this.saveResearch(workspaceId, userId, 'COMPETITORS', cleanQuery, { candidates: [], quotaUnits, coverage: 'no_candidates' }, COMPETITOR_CACHE_TTL_MS);
       await this.meterResearch(workspaceId, record.id);
-      return { researchId: record.id, query: cleanQuery, candidates: [], quotaUnits, coverage: 'no_candidates' };
+      return { researchId: record.id, query: cleanQuery, candidates: [], quotaUnits, coverage: 'no_candidates', cacheHit: false };
     }
     const response = await youtube.channels.list({ part: ['snippet', 'statistics', 'contentDetails'], id: channelIds, maxResults: 50 });
     quotaUnits += 1;
@@ -204,7 +204,10 @@ export class CreatorMarketIntelligenceService {
         quotaUnits: number; collectedAt: string; coverage: string; topics: unknown[];
         methodology: string; limitations: string[];
       };
-      if (payload.cacheVersion === 2) return { researchId: cached.id, ...payload, quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits, cacheHit: true };
+      if (payload.cacheVersion === 2) {
+        const { cacheVersion: _cacheVersion, ...publicPayload } = payload;
+        return { researchId: cached.id, ...publicPayload, quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits, cacheHit: true };
+      }
     }
     await this.billing.assertUsageLimit(userId, workspaceId, 'research.market_trends');
     const latest = await this.prisma.creatorResearchRecord.findFirst({
