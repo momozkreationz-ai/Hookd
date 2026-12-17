@@ -69,6 +69,8 @@ jobs:
           OBJECT_STORAGE_SECRET_ACCESS_KEY=ci-placeholder-secret
           EOF
           bash scripts/deploy/check-production.sh
+      - name: Exercise production deployment safety gates
+        run: bash scripts/deploy/deploy-production.phase15.test.sh
       - name: Exercise production backup script with isolated command stubs
         run: bash scripts/deploy/backup-postgres.phase8.test.sh
       - name: Validate production Compose configuration

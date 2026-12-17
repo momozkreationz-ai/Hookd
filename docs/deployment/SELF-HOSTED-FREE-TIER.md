@@ -118,15 +118,23 @@ chmod +x scripts/deploy/*.sh
 scripts/deploy/check-production.sh
 ```
 
-Only after the billing, VM, DNS, secrets and media-storage gates have been approved and configured:
+The repository now provides a controlled deployment command. First run its read-only preflight:
 
 ```sh
-docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml up -d --build
-docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml ps
-docker compose --env-file .env.production -f infrastructure/docker/docker-compose.production.yml logs --tail=200 api worker web caddy
+bash scripts/deploy/deploy-production.sh --dry-run
 ```
 
-The API container applies Prisma migrations before starting. The worker is a separate process and must be checked independently. Start with upload worker concurrency 1.
+The dry run validates the production environment and Docker Compose configuration, then prints the planned operations. It does not build images, start containers, change databases or contact Google Cloud.
+
+Only after the billing, VM, DNS, secrets and media-storage gates have been approved and configured should an operator deliberately run:
+
+```sh
+bash scripts/deploy/deploy-production.sh --apply
+```
+
+Apply mode requires an interactive terminal and the exact confirmation `DEPLOY`. It verifies that the existing database is running, creates a PostgreSQL custom-format backup, verifies its SHA-256 checksum, builds the API/worker/web images, applies the Compose release, and waits for database, Redis, API readiness, web, worker and Caddy checks. It stops if the pre-deployment backup or checksum cannot be verified.
+
+The API container applies Prisma migrations during startup. The deployment command does **not** automatically restore a database or claim a safe automatic rollback if a migration or health check fails. Keep public traffic restricted, retain the pre-deployment backup, inspect logs and follow the recovery procedure only after assessing migration compatibility. A database restore is destructive and must be an explicit operator decision. Start with upload worker concurrency 1.
 
 ## Verification and release gate
 
