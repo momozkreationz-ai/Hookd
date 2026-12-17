@@ -99,7 +99,7 @@ export class IntelligenceService {
           ? 'OUTLIER'
           : video.outlierScore >= 1.5 ? 'ABOVE_BASELINE' : 'NORMAL';
     }
-    const confidence = observed.length >= 30 ? 'high' : observed.length >= 10 ? 'medium' : observed.length >= 5 ? 'low' : 'insufficient';
+    const confidence = observed.length < 5 || baseline <= 0 ? 'insufficient' : observed.length >= 30 ? 'high' : observed.length >= 10 ? 'medium' : 'low';
     const proxySampleSize = mapped.filter(video => video.measurementBasis === 'LIFETIME_VIEWS_PER_DAY_PROXY').length;
     const insufficientIntervalSampleSize = mapped.filter(video => video.measurementBasis === 'INSUFFICIENT_SNAPSHOT_INTERVAL').length;
     return { channel, videos: mapped, baseline, observedSampleSize: observed.length, proxySampleSize, insufficientIntervalSampleSize, mad, confidence };
@@ -118,7 +118,7 @@ export class IntelligenceService {
       topPerformers: top.map(video => ({ ...video, publishedAt: video.publishedAt?.toISOString() ?? null })),
       dataQuality: { snapshotCoverage: videos.length ? observedSampleSize / videos.length : 0,
         observedVelocitySampleSize: observedSampleSize, proxyOnlyVideos: proxySampleSize, insufficientSnapshotIntervals: insufficientIntervalSampleSize, confidence,
-        snapshotsAvailable: observedSampleSize >= 5, note: 'Outlier comparisons use only videos with at least two timestamped observations. Lifetime views/day is shown as a proxy but is never mixed into the observed-velocity baseline.' },
+        snapshotsAvailable: observedSampleSize >= 5 && baseline > 0, note: 'Outlier comparisons use only videos with at least two timestamped observations. Lifetime views/day is shown as a proxy but is never mixed into the observed-velocity baseline.' },
     };
   }
 
@@ -126,12 +126,14 @@ export class IntelligenceService {
     const { videos, baseline, observedSampleSize, proxySampleSize, insufficientIntervalSampleSize, confidence, mad } = await this.load(userId, workspaceId);
     const results = videos.filter(video => video.outlierClass === 'OUTLIER' || video.outlierClass === 'STRONG_OUTLIER')
       .sort((a, b) => b.outlierScore - a.outlierScore).slice(0, 30);
-    const status = observedSampleSize >= 5 ? 'AVAILABLE' : 'INSUFFICIENT_DATA';
+    const status = observedSampleSize >= 5 && baseline > 0 ? 'AVAILABLE' : 'INSUFFICIENT_DATA';
     return {
       status,
       message: status === 'AVAILABLE'
         ? 'Outliers are ranked against the median observed daily view velocity of this channel.'
-        : 'Hookd needs at least five videos with two sufficiently separated metric snapshots before it can make a reliable within-channel outlier comparison.',
+        : observedSampleSize < 5
+          ? 'Hookd needs at least five videos with two sufficiently separated metric snapshots before it can make a reliable within-channel outlier comparison.'
+          : 'The observed videos have no positive median view velocity yet, so Hookd cannot calculate a meaningful outlier ratio.',
       baselineDailyViews: Math.round(baseline), baselineSampleSize: observedSampleSize,
       proxyOnlyVideos: proxySampleSize, insufficientSnapshotIntervals: insufficientIntervalSampleSize, confidence, medianAbsoluteDeviation: Number(mad.toFixed(2)), count: results.length,
       items: results.map(video => ({
