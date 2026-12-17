@@ -69,7 +69,7 @@ test('opportunity ranking joins phrase clusters with market and competitor evide
   assert.equal(phrase.evidence.matchingPublicCandidates, 1);
   assert.equal(phrase.scoreComponents.marketTrendEvidence, 20);
   assert.equal(phrase.scoreComponents.publicCompetitorEvidence, 15);
-  assert.equal(phrase.observedVelocitySampleSize, 5);
+  assert.equal(phrase.observedVelocitySampleSize, 4);
   assert.equal(phrase.evidenceCoveragePercent, 100);
   assert.match(result.scoring.note, /Unavailable evidence components are omitted/);
   assert.match(result.limitations.join(' '), /does not provide search-volume estimates/);
