@@ -93,7 +93,7 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
         assetStorageKey: { not: null },
         OR: [
           { status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] } },
-          { status: 'ANALYZING', updatedAt: { lte: new Date(now.getTime() - STALE_ANALYSIS_MAX_AGE_MS) } },
+          { status: { in: ['QUEUED', 'ANALYZING'] }, updatedAt: { lte: new Date(now.getTime() - STALE_ANALYSIS_MAX_AGE_MS) } },
         ],
       },
       take: BATCH_SIZE,
@@ -107,13 +107,13 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
         await this.prisma.uploadAnalysis.updateMany({
           where: {
             id: row.id, assetStorageKey: row.assetStorageKey,
-            ...(row.status === 'ANALYZING'
-              ? { status: 'ANALYZING', updatedAt: { lte: new Date(now.getTime() - STALE_ANALYSIS_MAX_AGE_MS) } }
+            ...(['QUEUED', 'ANALYZING'].includes(row.status)
+              ? { status: row.status, updatedAt: { lte: new Date(now.getTime() - STALE_ANALYSIS_MAX_AGE_MS) } }
               : { status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] } }),
           },
           data: {
             assetStorageKey: null, assetExpiresAt: null,
-            ...(row.status === 'ANALYZING' ? { status: 'FAILED', failureCode: 'ANALYSIS_WORKER_STALE' } : {}),
+            ...(['QUEUED', 'ANALYZING'].includes(row.status) ? { status: 'FAILED', failureCode: 'ANALYSIS_WORKER_STALE' } : {}),
           },
         });
         await this.prisma.auditLog.create({ data: {
