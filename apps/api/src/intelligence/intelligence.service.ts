@@ -263,7 +263,7 @@ export class IntelligenceService {
         observedPerformance: relativeObservedVelocity !== null && value.observedVelocities.length >= 2
           ? Number(clamp((relativeObservedVelocity / 3) * 25, 25).toFixed(1)) : null,
         repeatCoverage: Number(clamp((value.count / 5) * 20, 20).toFixed(1)),
-        competitionHeadroom: hasCurrentTrendResearch
+        competitionHeadroom: hasCurrentTrendResearch && Boolean(marketSignal) && marketVideoCount > 0
           ? Number(clamp((1 - Math.min(1, marketChannelCount / Math.max(3, trendResult?.cohortSize ?? 1))) * 15, 15).toFixed(1)) : null,
         packagingEvidence: matchingPublicVideos.length
           ? Number(clamp((Math.min(matchingPublicVideos.length, 5) / 5) * 10 + (distinctPatterns > 1 ? 5 : 2), 15).toFixed(1)) : null,
