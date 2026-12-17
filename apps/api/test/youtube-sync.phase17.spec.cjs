@@ -74,3 +74,23 @@ test('YouTube sync stops at the first known upload and writes snapshots only whe
   assert.equal(runUpdates.at(-1).data.status, 'SUCCEEDED');
   assert.equal(runUpdates.at(-1).data.quotaUnits, 3);
 });
+
+test('channel synchronization skips duplicate channel snapshots when public counts are unchanged', async () => {
+  let snapshotWrites = 0;
+  const prisma = {
+    youTubeChannel: { upsert: async () => ({ id: 'channel-1' }) },
+    youTubeChannelSnapshot: {
+      findFirst: async () => ({
+        viewCount: 500n, subscriberCount: 50n, videoCount: 12n, hiddenSubscriberCount: false,
+      }),
+      create: async () => { snapshotWrites += 1; },
+    },
+  };
+  const service = new YouTubeService(prisma, {});
+  await service.saveChannel('workspace-1', 'credential-1', {
+    id: 'UC1234567890',
+    snippet: { title: 'Test channel' },
+    statistics: { viewCount: '500', subscriberCount: '50', videoCount: '12', hiddenSubscriberCount: false },
+  });
+  assert.equal(snapshotWrites, 0);
+});
