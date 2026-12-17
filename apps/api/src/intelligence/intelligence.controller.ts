@@ -85,6 +85,17 @@ export class IntelligenceController {
     return this.discovery.contentGaps(user.sub, workspaceId, query ?? '');
   }
 
+
+  @Get('discovery/publishing-strategy')
+  competitorPublishingStrategy(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('query') query?: string,
+  ) {
+    return this.discovery.competitorPublishingStrategy(user.sub, workspaceId, query ?? '');
+  }
+
+
   @Post('discovery/ideas')
   discoverIdeas(
     @CurrentUser() user: AuthenticatedUser,
