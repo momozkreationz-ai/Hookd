@@ -17,7 +17,6 @@ export class PlatformOAuthService {
   }
 
   private config(platform: CreatorPlatform) {
-    this.assertSecondaryPlatformEnabled();
     if (platform === 'TIKTOK') {
       const { TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, TIKTOK_REDIRECT_URI } = process.env;
       if (!TIKTOK_CLIENT_KEY || !TIKTOK_CLIENT_SECRET || !TIKTOK_REDIRECT_URI) throw new ServiceUnavailableException('TikTok Login Kit credentials and redirect URI are not configured');
@@ -60,6 +59,7 @@ export class PlatformOAuthService {
 
   async authorizationUrl(userId: string, workspaceId: string, platform: CreatorPlatform) {
     await this.membership(userId, workspaceId);
+    this.assertSecondaryPlatformEnabled();
     const config = this.config(platform);
     const state = randomBytes(32).toString('base64url');
     await this.prisma.platformOAuthState.create({
@@ -76,6 +76,7 @@ export class PlatformOAuthService {
   }
 
   async callback(platform: CreatorPlatform, code: string, state: string, error?: string) {
+    this.assertSecondaryPlatformEnabled();
     if (error) throw new UnauthorizedException('Platform authorization was not granted');
     if (!code || !state) throw new BadRequestException('OAuth code and state are required');
     const record = await this.prisma.platformOAuthState.findUnique({ where: { stateHash: hash(state) } });
