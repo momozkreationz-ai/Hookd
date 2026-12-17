@@ -28,6 +28,20 @@ const median = (values: number[]) => {
 const safeNumber = (value: bigint | null | undefined) => value === null || value === undefined ? null : Number(value);
 const tokens = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ')
   .split(/\s+/).filter(word => word.length >= 3 && !STOP_WORDS.has(word) && !/^\d+$/.test(word));
+const topicTerms = (value: string) => {
+  const words = value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const valid = (word: string) => word.length >= 3 && !STOP_WORDS.has(word) && !/^\d+$/.test(word);
+  const result = new Set<string>();
+  for (let index = 0; index < words.length; index++) {
+    const current = words[index];
+    if (!current || !valid(current)) continue;
+    result.add(current);
+    const next = words[index + 1];
+    if (next && valid(next)) result.add(current + ' ' + next);
+  }
+  return [...result];
+};
+
 
 @Injectable()
 export class IntelligenceService {
