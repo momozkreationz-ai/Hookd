@@ -212,9 +212,10 @@ export class IntelligenceService {
       }),
     ]);
     const researchResult = research?.result as { candidates?: Array<{ channelId: string; title: string; description: string }> } | undefined;
-    const trendResult = trendResearch?.result as { topics?: Array<{ topic: string; topicType?: string; currentVideoCount?: number; currentChannelCount?: number; publishingChange?: number | null; status?: string }> } | undefined;
+    const trendResult = trendResearch?.result as { cacheVersion?: number; topics?: Array<{ topic: string; topicType?: string; currentVideoCount?: number; currentChannelCount?: number; publishingChange?: number | null; status?: string }> } | undefined;
+    const hasCurrentTrendResearch = trendResult?.cacheVersion === 3;
     const competitors = researchResult?.candidates ?? [];
-    const marketTopics = trendResult?.topics ?? [];
+    const marketTopics = hasCurrentTrendResearch ? trendResult?.topics ?? [] : [];
     const groups = new Map<string, { count: number; totalViews: number; viewsPerDay: number[]; observedVelocities: number[]; examples: string[]; sourceRefs: string[] }>();
     for (const video of videos) {
       for (const topic of new Set([...topicTerms(video.title), ...video.tags.flatMap(topicTerms)])) {
@@ -241,7 +242,7 @@ export class IntelligenceService {
         connectedSampleCoverage: Number(clamp((videos.length / 25) * 15, 15).toFixed(1)),
         publicCompetitorEvidence: research
           ? Number(clamp(competitors.length ? matchingCompetitors.length / competitors.length * 15 : 0, 15).toFixed(1)) : null,
-        marketTrendEvidence: trendResearch
+        marketTrendEvidence: hasCurrentTrendResearch
           ? Number(clamp(((marketSignal?.currentVideoCount ?? 0) / 10) * 10 + ((marketSignal?.currentChannelCount ?? 0) / 5) * 10, 20).toFixed(1)) : null,
       };
       const availableScore = Object.values(scoreComponents).filter((score): score is number => score !== null);
@@ -259,7 +260,7 @@ export class IntelligenceService {
         exampleTitles: value.examples,
         evidence: { source: 'workspace_connected_channel', videoPlatformIds: value.sourceRefs,
           competitorResearchId: research?.id ?? null, competitorCandidatesObserved: competitors.length,
-          matchingPublicCandidates: matchingCompetitors.length, marketTrendResearchId: trendResearch?.id ?? null,
+          matchingPublicCandidates: matchingCompetitors.length, marketTrendResearchId: hasCurrentTrendResearch ? trendResearch?.id ?? null : null,
           marketTrendSignal: marketSignal ? { currentVideoCount: marketSignal.currentVideoCount ?? 0,
             currentChannelCount: marketSignal.currentChannelCount ?? 0, publishingChange: marketSignal.publishingChange ?? null,
             status: marketSignal.status ?? 'observed' } : null },
@@ -273,7 +274,7 @@ export class IntelligenceService {
       competitorSampleSize: competitors.length, marketTrendSampleSize: marketTopics.length, opportunities: ranked,
       scoring: { maximum: 100, components: ['observedPerformance','repeatCoverage','connectedSampleCoverage','publicCompetitorEvidence','marketTrendEvidence'],
         note: 'Unavailable evidence components are omitted rather than treated as zero. Evidence coverage shows how much of the 100-point score could be assessed; scores are prioritization heuristics, not probabilities.' },
-      evidenceFreshness: { competitors: research?.collectedAt.toISOString() ?? null, marketTrends: trendResearch?.collectedAt.toISOString() ?? null },
+      evidenceFreshness: { competitors: research?.collectedAt.toISOString() ?? null, marketTrends: hasCurrentTrendResearch ? trendResearch?.collectedAt.toISOString() ?? null : null },
       limitations: ['Uses this connected channel and sampled public YouTube title/description data when available.',
         'Public channel titles and descriptions are weak evidence of topic coverage; absence of a match does not mean absence of competition.',
         'A low video count is not proof of unmet audience demand. YouTube Data API does not provide search-volume estimates in this workflow.',
