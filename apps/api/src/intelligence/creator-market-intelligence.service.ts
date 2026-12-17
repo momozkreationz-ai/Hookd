@@ -13,6 +13,7 @@ type PublicVideo = { id: string; title: string; publishedAt: string | null; view
 const day = 86_400_000;
 const COMPETITOR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MARKET_TRENDS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const BENCHMARK_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const num = (v: string | number | null | undefined) => v == null ? null : Number(v);
 const duration = (v?: string | null) => {
   if (!v) return null;
@@ -130,14 +131,32 @@ export class CreatorMarketIntelligenceService {
   async benchmarks(userId: string, workspaceId: string, windowDays = 30) {
     await this.assertWorkspace(userId, workspaceId);
     await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
-    await this.billing.assertUsageLimit(userId, workspaceId, 'research.competitor_benchmarks');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
+    const cached = await this.prisma.creatorResearchRecord.findFirst({
+      where: { workspaceId, researchType: 'BENCHMARKS', query: String(windowDays), collectedAt: { gt: new Date(Date.now() - BENCHMARK_CACHE_TTL_MS) }, expiresAt: { gt: new Date() } },
+      orderBy: { collectedAt: 'desc' },
+    });
+    if (cached) {
+      const payload = cached.result as { cacheVersion?: number; channelRows?: Array<{ channelId: string; title: string; role: string; subscribers: number | null; sampleSize: number; medianViewsPerDay: number; medianEngagementRate: number | null; freshness: string | null; videos: PublicVideo[] }>; windowDays?: number; quotaUnits?: number; collectedAt?: string };
+      if (payload.cacheVersion === 1 && Array.isArray(payload.channelRows)) {
+        const channelRows = payload.channelRows;
+        return {
+          researchId: cached.id, windowDays, cohortSize: channelRows.length,
+          benchmarks: channelRows.map(({ videos: _videos, ...row }) => row),
+          methodology: 'Recent public videos are compared over the same publication window. Median views/day adjusts for video age; engagement rate is (public likes + comments) / public views.',
+          coverage: channelRows.some(row => row.role === 'workspace_channel') && channelRows.length > 1 ? 'comparative_sample' : 'limited_sample',
+          limitations: ['Public video statistics are snapshots, not private Studio analytics.', 'Views/day uses lifetime views divided by age because public historical view snapshots are unavailable for competitor channels.', 'Formats, audience size, geography and promotion can differ; compare cohorts cautiously.', 'Missing like/comment counts are excluded from engagement-rate samples.'],
+          quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits ?? null, collectedAt: payload.collectedAt ?? cached.collectedAt.toISOString(), cacheHit: true,
+        };
+      }
+    }
+    await this.billing.assertUsageLimit(userId, workspaceId, 'research.competitor_benchmarks');
     const latest = await this.prisma.creatorResearchRecord.findFirst({
       where: { workspaceId, researchType: 'COMPETITORS', expiresAt: { gt: new Date() } },
       orderBy: { collectedAt: 'desc' },
     });
     const payload = latest?.result as { candidates?: PublicChannel[] } | undefined;
-    const competitorIds = (payload?.candidates ?? []).map(c => c.channelId).filter(Boolean).slice(0, 10);
+    const competitorIds = (payload?.candidates ?? []).map(c => c.channelId).filter(Boolean).slice(0, 5);
     const own = await this.prisma.youTubeChannel.findFirst({ where: { workspaceId, credential: { revokedAt: null } }, orderBy: { lastSyncedAt: 'desc' } });
     const channelIds = [...new Set([...(own ? [own.platformId] : []), ...competitorIds])];
     if (!channelIds.length) return { windowDays, cohortSize: 0, benchmarks: [], coverage: 'insufficient_data', collectedAt: new Date().toISOString() };
@@ -175,9 +194,10 @@ export class CreatorMarketIntelligenceService {
         freshness: videos.map(v => v.publishedAt).filter(Boolean).sort().at(-1) ?? null, videos,
       });
     }
+    const collectedAt = new Date().toISOString();
     const record = await this.saveResearch(workspaceId, userId, 'BENCHMARKS', String(windowDays), {
-      channelRows, windowDays, quotaUnits, collectedAt: new Date().toISOString(),
-    });
+      cacheVersion: 1, channelRows, windowDays, quotaUnits, collectedAt,
+    }, BENCHMARK_CACHE_TTL_MS);
     await this.meterResearch(workspaceId, record.id, 'research.competitor_benchmarks');
     return {
       researchId: record.id, windowDays, cohortSize: channelRows.length,
@@ -185,7 +205,7 @@ export class CreatorMarketIntelligenceService {
       methodology: 'Recent public videos are compared over the same publication window. Median views/day adjusts for video age; engagement rate is (public likes + comments) / public views.',
       coverage: channelRows.some(row => row.role === 'workspace_channel') && channelRows.length > 1 ? 'comparative_sample' : 'limited_sample',
       limitations: ['Public video statistics are snapshots, not private Studio analytics.', 'Views/day uses lifetime views divided by age because public historical view snapshots are unavailable for competitor channels.', 'Formats, audience size, geography and promotion can differ; compare cohorts cautiously.', 'Missing like/comment counts are excluded from engagement-rate samples.'],
-      quotaUnits, collectedAt: new Date().toISOString(),
+      quotaUnits, collectedAt, cacheHit: false,
     };
   }
 
