@@ -14,7 +14,7 @@ const day = 86_400_000;
 const COMPETITOR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MARKET_TRENDS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const BENCHMARK_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const MARKET_TOPIC_STOP_WORDS = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','video']);
+const MARKET_TOPIC_STOP_WORDS = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top']);
 const extractTopicTerms = (value: string, stop: Set<string>) => {
   const words = value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
   const valid = (word: string) => word.length >= 3 && !stop.has(word) && !/^\d+$/.test(word);
