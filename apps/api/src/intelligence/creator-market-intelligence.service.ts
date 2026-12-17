@@ -236,9 +236,10 @@ export class CreatorMarketIntelligenceService {
       const payload = cached.result as {
         cacheVersion?: number; windowDays: number; comparisonWindow: string; cohortSize: number; videosAnalyzed: number;
         quotaUnits: number; collectedAt: string; coverage: string; topics: unknown[];
+        sampledVideoCount?: number; topVideos?: Array<{ videoId: string; title: string; channelTitle: string; viewsPerDayProxy: number }>;
         methodology: string; limitations: string[];
       };
-      if (payload.cacheVersion === 4) {
+      if (payload.cacheVersion === 4 && Array.isArray(payload.topVideos)) {
         const { cacheVersion: _cacheVersion, ...publicPayload } = payload;
         return { researchId: cached.id, ...publicPayload, quotaUnits: 0, cachedQuotaUnits: payload.quotaUnits, cacheHit: true };
       }
