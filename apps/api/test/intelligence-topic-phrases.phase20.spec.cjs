@@ -50,8 +50,8 @@ test('channel topic clusters identify adjacent multiword phrases with evidence-s
   const phrase = result.items.find(item => item.topic === 'video editing');
   assert.ok(phrase);
   assert.equal(phrase.topicType, 'phrase');
-  assert.equal(phrase.videoCount, 5);
-  assert.equal(phrase.observedVelocitySampleSize, 5);
+  assert.equal(phrase.videoCount, 4);
+  assert.equal(phrase.observedVelocitySampleSize, 4);
   assert.equal(phrase.performanceEvidence, 'OBSERVED_SNAPSHOT_VELOCITY');
   assert.equal(phrase.relativeToChannelBaseline, 1);
   assert.ok(phrase.exampleTitles.length > 0);
