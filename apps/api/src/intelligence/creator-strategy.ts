@@ -86,3 +86,89 @@ export function buildCreatorStrategy(input: CreatorStrategyInput) {
     },
   };
 }
+
+
+export type ActionableContentPlanInput = {
+  contentPillars: Array<{
+    name: string;
+    role: string;
+    evidence: { status: string; matchingVideos?: number; source?: string };
+    starterIdeas: Array<{ format: string; workingTitle: string; angle: string }>;
+  }>;
+  fourWeekStarterPlan: {
+    suggestedCadence: { postsPerWeek: number; basis: string };
+    weeks: Array<{ week: number; focus?: string; suggestedPosts: Array<{ pillar: string; format?: string; idea: string }> }>;
+  };
+};
+
+/**
+ * Converts the creator strategy into an actionable, explainable editorial plan.
+ * Scores represent evidence readiness for an experiment—not demand or likely views.
+ */
+export function buildActionableContentPlan(strategy: ActionableContentPlanInput) {
+  const evidenceWeight: Record<string, number> = {
+    observed_in_connected_channel: 80,
+    public_market_sample: 65,
+    no_matching_channel_evidence: 45,
+    profile_hypothesis_only: 40,
+    no_matching_public_sample: 35,
+    not_researched: 30,
+  };
+  const ideas = strategy.contentPillars.flatMap((pillar) =>
+    pillar.starterIdeas.map((idea) => {
+      const status = pillar.evidence.status || 'profile_hypothesis_only';
+      const score = evidenceWeight[status] ?? 30;
+      return {
+        pillar: pillar.name,
+        role: pillar.role,
+        format: idea.format,
+        workingTitle: idea.workingTitle,
+        angle: idea.angle,
+        evidence: { status, matchingVideos: Math.max(0, pillar.evidence.matchingVideos ?? 0), source: pillar.evidence.source ?? 'creator_strategy' },
+        experimentPriority: score,
+        priorityLabel: score >= 75 ? 'CHANNEL_EVIDENCE' : score >= 60 ? 'PUBLIC_CONTEXT' : 'HYPOTHESIS',
+        rationale: status === 'observed_in_connected_channel'
+          ? 'This pillar has first-party channel examples. Test a fresh angle and compare its results with your own baseline.'
+          : status === 'public_market_sample'
+            ? 'This pillar overlaps with cached public creator or market samples. Use it as a research-informed experiment, not a demand forecast.'
+            : 'This idea is based mainly on your creator brief. Publish a small test and collect first-party feedback before drawing conclusions.',
+      };
+    }),
+  ).sort((a, b) => b.experimentPriority - a.experimentPriority || a.pillar.localeCompare(b.pillar));
+
+  const weeks = strategy.fourWeekStarterPlan.weeks.map((week) => ({
+    week: week.week,
+    focus: week.focus ?? `Week ${week.week} content experiments`,
+    posts: week.suggestedPosts.map((post, index) => {
+      const matching = ideas.find((idea) => idea.pillar === post.pillar && idea.format === (post.format ?? 'Flexible format'))
+        ?? ideas.find((idea) => idea.pillar === post.pillar)
+        ?? ideas[index % Math.max(ideas.length, 1)];
+      return {
+        sequence: index + 1,
+        pillar: post.pillar,
+        format: post.format ?? 'Flexible format',
+        workingTitle: matching?.workingTitle ?? post.idea,
+        angle: matching?.angle ?? post.idea,
+        evidenceStatus: matching?.evidence.status ?? 'profile_hypothesis_only',
+        experimentPriority: matching?.experimentPriority ?? 30,
+      };
+    }),
+  }));
+
+  return {
+    version: 'content-plan-v1',
+    planningHorizonWeeks: weeks.length,
+    suggestedCadence: strategy.fourWeekStarterPlan.suggestedCadence,
+    ideas,
+    weeks,
+    scoring: {
+      meaning: 'Experiment priority measures evidence readiness only. It is not a prediction of views, demand, growth, or revenue.',
+      weights: { observed_in_connected_channel: 80, public_market_sample: 65, profile_hypothesis_only: 40 },
+    },
+    limitations: [
+      'Publishing activity and public competitor samples do not establish audience demand.',
+      'Only connected-channel observations are first-party performance evidence.',
+      'Suggested cadence and sequence are experiments, not performance forecasts.',
+    ],
+  };
+}
