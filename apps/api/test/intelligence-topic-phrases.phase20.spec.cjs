@@ -1,0 +1,76 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { IntelligenceService } = require('../dist/intelligence/intelligence.service.js');
+
+const latestAt = new Date('2026-12-17T00:00:00.000Z');
+const previousAt = new Date('2026-12-15T00:00:00.000Z');
+
+function makeVideo(id, title, delta = 100) {
+  return {
+    id, platformId: id, title, publishedAt: new Date('2026-12-10T00:00:00.000Z'),
+    tags: ['small business', 'video editing'], thumbnailUrl: null,
+    snapshots: [
+      { capturedAt: latestAt, viewCount: 1000n + BigInt(delta), likeCount: 40n, commentCount: 4n },
+      { capturedAt: previousAt, viewCount: 1000n, likeCount: 30n, commentCount: 3n },
+    ],
+  };
+}
+
+function makeService(videos) {
+  const competitorResearch = {
+    id: 'competitor-research-1', collectedAt: latestAt,
+    result: { candidates: [{ channelId: 'UCcompetitor123456', title: 'Video Editing for Small Business', description: 'Tutorials for creators and entrepreneurs.' }] },
+  };
+  const trendResearch = {
+    id: 'market-trends-1', collectedAt: latestAt,
+    result: { topics: [{ topic: 'video editing', topicType: 'phrase', currentVideoCount: 20, currentChannelCount: 3, publishingChange: 0.8, status: 'accelerating' }] },
+  };
+  const prisma = {
+    workspaceMembership: { findUnique: async () => ({ workspace: { status: 'ACTIVE' } }) },
+    youTubeChannel: { findFirst: async () => ({ id: 'channel-1', platformId: 'UCown123456789', title: 'My channel', snapshots: [] }) },
+    youTubeVideo: { findMany: async () => videos },
+    creatorResearchRecord: {
+      findFirst: async args => args.where.researchType === 'COMPETITORS' ? competitorResearch : trendResearch,
+    },
+  };
+  return new IntelligenceService(prisma);
+}
+
+const videos = [
+  makeVideo('v1', 'Small Business Video Editing Tutorial'),
+  makeVideo('v2', 'Video Editing Tips for Small Business'),
+  makeVideo('v3', 'Small Business Video Editing Guide'),
+  makeVideo('v4', 'Small Business Marketing Ideas'),
+  makeVideo('v5', 'Video Editing Workflow for Creators'),
+  makeVideo('v6', 'Small Business Creator Growth'),
+];
+
+test('channel topic clusters identify adjacent multiword phrases with evidence-separated metrics', async () => {
+  const result = await makeService(videos).topics('user-1', 'workspace-1');
+  const phrase = result.items.find(item => item.topic === 'video editing');
+  assert.ok(phrase);
+  assert.equal(phrase.topicType, 'phrase');
+  assert.equal(phrase.videoCount, 5);
+  assert.equal(phrase.observedVelocitySampleSize, 5);
+  assert.equal(phrase.performanceEvidence, 'OBSERVED_SNAPSHOT_VELOCITY');
+  assert.equal(phrase.relativeToChannelBaseline, 1);
+  assert.ok(phrase.exampleTitles.length > 0);
+  assert.equal(result.observedVelocitySampleSize, 6);
+  assert.match(result.methodology, /adjacent two-word phrases/);
+});
+
+test('opportunity ranking joins phrase clusters with market and competitor evidence', async () => {
+  const result = await makeService(videos).opportunities('user-1', 'workspace-1');
+  const phrase = result.opportunities.find(item => item.topic === 'video editing');
+  assert.ok(phrase);
+  assert.equal(phrase.topicType, 'phrase');
+  assert.equal(phrase.evidence.marketTrendSignal.status, 'accelerating');
+  assert.equal(phrase.evidence.marketTrendSignal.currentChannelCount, 3);
+  assert.equal(phrase.evidence.matchingPublicCandidates, 1);
+  assert.equal(phrase.scoreComponents.marketTrendEvidence, 20);
+  assert.equal(phrase.scoreComponents.publicCompetitorEvidence, 15);
+  assert.equal(phrase.observedVelocitySampleSize, 5);
+  assert.equal(phrase.evidenceCoveragePercent, 100);
+  assert.match(result.scoring.note, /Unavailable evidence components are omitted/);
+  assert.match(result.limitations.join(' '), /does not provide search-volume estimates/);
+});
