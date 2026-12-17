@@ -16,6 +16,11 @@ export class IntelligenceController {
     private readonly market: CreatorMarketIntelligenceService,
   ) {}
 
+  @Get('readiness')
+  readiness(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
+    return this.intelligence.readiness(user.sub, workspaceId);
+  }
+
   @Get('overview')
   overview(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
     return this.intelligence.overview(user.sub, workspaceId);
