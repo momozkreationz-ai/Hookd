@@ -23,7 +23,7 @@ function makeService(videos) {
   };
   const trendResearch = {
     id: 'market-trends-1', collectedAt: latestAt,
-    result: { cacheVersion: 4, topics: [{ topic: 'video editing', topicType: 'phrase', currentVideoCount: 20, currentChannelCount: 3, publishingChange: 0.8, status: 'accelerating' }] },
+    result: { cacheVersion: 4, cohortSize: 5, sampledVideoCount: 3, topics: [{ topic: 'video editing', topicType: 'phrase', currentVideoCount: 20, currentChannelCount: 3, publishingChange: 0.8, status: 'accelerating' }], topVideos: [{ videoId: 'public-1', channelId: 'UCpub11111111', channelTitle: 'Editing Lab', title: 'Video Editing for Small Business', views: 5000, viewsPerDayProxy: 100, engagementRate: 0.02, durationSeconds: 420 }, { videoId: 'public-2', channelId: 'UCpub22222222', channelTitle: 'Creator School', title: 'How to Improve Video Editing', views: 7000, viewsPerDayProxy: 120, engagementRate: 0.03, durationSeconds: 600 }, { videoId: 'public-3', channelId: 'UCpub11111111', channelTitle: 'Editing Lab', title: 'Best Video Editing Workflow', views: 9000, viewsPerDayProxy: 90, engagementRate: 0.01, durationSeconds: 500 }] },
   };
   const prisma = {
     workspaceMembership: { findUnique: async () => ({ workspace: { status: 'ACTIVE' } }) },
@@ -66,11 +66,11 @@ test('opportunity ranking joins phrase clusters with market and competitor evide
   assert.equal(phrase.topicType, 'phrase');
   assert.equal(phrase.evidence.marketTrendSignal.status, 'accelerating');
   assert.equal(phrase.evidence.marketTrendSignal.currentChannelCount, 3);
-  assert.equal(phrase.evidence.matchingPublicCandidates, 1);
-  assert.equal(phrase.scoreComponents.marketTrendEvidence, 20);
+  assert.equal(phrase.evidence.matchingPublicVideoCount, 3);\n  assert.equal(phrase.competition.sampledChannels, 2);\n  assert.equal(phrase.packagingInsight.matchingSampleSize, 3);\n  assert.equal(phrase.publicVideoExamples.length, 3);
+  assert.ok(phrase.scoreComponents.marketActivity > 0);\n  assert.ok(phrase.scoreComponents.competitionHeadroom >= 0);\n  assert.ok(phrase.scoreComponents.packagingEvidence > 0);
   assert.equal(phrase.scoreComponents.publicCompetitorEvidence, 15);
   assert.equal(phrase.observedVelocitySampleSize, 4);
   assert.equal(phrase.evidenceCoveragePercent, 100);
-  assert.match(result.scoring.note, /Unavailable evidence components are omitted/);
+  assert.match(result.scoring.note, /Unavailable components are omitted/);\n  assert.equal(result.publicVideoSampleSize, 3);
   assert.match(result.limitations.join(' '), /does not provide search-volume estimates/);
 });
