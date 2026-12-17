@@ -127,4 +127,53 @@ export class CreatorExperimentService {
       data: { metadata, ...(input.outcomeNote !== undefined ? { notes: input.outcomeNote.trim().slice(0, 2000) } : {}) } as any,
     });
   }
+
+  async insights(userId: string, workspaceId: string) {
+    const items = await this.list(userId, workspaceId);
+    const reviewed = items.filter(item => (item.metadata as any)?.status === 'REVIEWED');
+    const measured = reviewed.filter(item => item.performance?.status === 'AVAILABLE' && item.performance?.intervalHours > 0);
+    const groups = new Map<string, any[]>();
+    for (const item of measured) {
+      const metadata = item.metadata as any;
+      const key = JSON.stringify([metadata.pillar || 'Unspecified pillar', metadata.format || 'Unspecified format']);
+      groups.set(key, [...(groups.get(key) || []), item]);
+    }
+    const median = (values: number[]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    };
+    const patterns = [...groups.entries()].map(([key, group]) => {
+      const [pillar, format] = JSON.parse(key);
+      const rates = (metric: 'views' | 'likes' | 'comments') => group
+        .map(item => item.performance.change[metric] === null ? null : item.performance.change[metric] / item.performance.intervalHours)
+        .filter((value): value is number => value !== null && Number.isFinite(value));
+      const viewsPerHour = rates('views');
+      const likesPerHour = rates('likes');
+      const commentsPerHour = rates('comments');
+      return {
+        pillar, format, sampleSize: group.length,
+        medianObservedChangePerHour: {
+          views: viewsPerHour.length >= 3 ? Number(median(viewsPerHour).toFixed(2)) : null,
+          likes: likesPerHour.length >= 3 ? Number(median(likesPerHour).toFixed(2)) : null,
+          comments: commentsPerHour.length >= 3 ? Number(median(commentsPerHour).toFixed(2)) : null,
+        },
+        creatorNotesCount: group.filter(item => Boolean((item.metadata as any).outcomeNote?.trim())).length,
+        experimentTitles: group.map(item => item.title),
+        measurementBasis: 'MEDIAN_OBSERVED_SNAPSHOT_CHANGE_PER_HOUR',
+        limitation: 'Descriptive workspace observations only. Small samples, different audiences, timing, and distribution can affect results; this is not causal attribution or a forecast.',
+      };
+    }).filter(group => group.sampleSize >= 3)
+      .sort((a, b) => b.sampleSize - a.sampleSize);
+    return {
+      reviewedExperiments: reviewed.length,
+      experimentsWithMeasuredPerformance: measured.length,
+      minimumSampleSize: 3,
+      patterns,
+      message: patterns.length
+        ? 'Patterns are shown only for pillar-and-format groups with at least three reviewed experiments and valid snapshot intervals.'
+        : 'Not enough comparable reviewed experiments yet. Review and measure at least three experiments in the same content pillar and format to reveal a descriptive pattern.',
+      limitations: ['Only existing workspace YouTube snapshots are used.', 'Rates normalize observed snapshot changes by elapsed hours; they are not lifetime growth rates.', 'No causal impact, audience demand, or future performance is inferred.'],
+    };
+  }
 }
