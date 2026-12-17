@@ -178,7 +178,8 @@ export class CreatorDiscoveryService {
           ...item,
           publicCreatorMatches: publicCreatorMatches.length,
           publicMarketTopicMatches: marketTopicMatches.length,
-          publicEvidenceStatus: hasPublicEvidence ? 'public_market_sample'\n            : (advancedIntelligence.publicEvidence.hasPublicCompetitorEvidence || advancedIntelligence.publicEvidence.hasMatchingPublicMarketSignals) ? 'no_matching_public_sample' : 'not_researched',
+          publicEvidenceStatus: hasPublicEvidence ? 'public_market_sample'
+            : (advancedIntelligence.publicEvidence.hasPublicCompetitorEvidence || advancedIntelligence.publicEvidence.hasMatchingPublicMarketSignals) ? 'no_matching_public_sample' : 'not_researched',
           matchingPublicTopics: marketTopicMatches.slice(0, 3).map(topic => topic.topic),
           matchingPublicCreators: publicCreatorMatches.slice(0, 3).map(creator => ({ channelId: creator.channelId, title: creator.title, relevanceScore: creator.relevanceScore })),
         },
@@ -224,7 +225,10 @@ export class CreatorDiscoveryService {
         indexedVideos: channel?.videos.length ?? 0,
         method: classification.method,
         semanticClassificationAvailable: classification.method === 'openai_embeddings',
-        externalCompetitorCoverage: advancedIntelligence.publicEvidence.hasPublicCompetitorEvidence,\n        publicCompetitorCandidates: advancedIntelligence.publicEvidence.publicChannelCandidates,\n        comparableCreatorsWithTopicOverlap: advancedIntelligence.publicEvidence.comparableCreatorsWithTopicOverlap,\n        matchingPublicMarketTopics: advancedIntelligence.publicEvidence.matchingMarketTopicSignals,
+        externalCompetitorCoverage: advancedIntelligence.publicEvidence.hasPublicCompetitorEvidence,
+        publicCompetitorCandidates: advancedIntelligence.publicEvidence.publicChannelCandidates,
+        comparableCreatorsWithTopicOverlap: advancedIntelligence.publicEvidence.comparableCreatorsWithTopicOverlap,
+        matchingPublicMarketTopics: advancedIntelligence.publicEvidence.matchingMarketTopicSignals,
       },
       limitations: [
         'Niche matches are hypotheses; validate them with audience research and observed channel performance.',
