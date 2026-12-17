@@ -240,8 +240,17 @@ export class UploadIntelligenceService {
       include: { findings: { orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }] } },
     });
     if (!row) throw new NotFoundException('Upload analysis not found');
+    // Internal object keys and multipart credentials are never exposed to clients.
+    const {
+      assetStorageKey: _assetStorageKey,
+      assetExpiresAt: _assetExpiresAt,
+      multipartUploadId: _multipartUploadId,
+      multipartPartSizeBytes: _multipartPartSizeBytes,
+      derivedAssetsExpiresAt: _derivedAssetsExpiresAt,
+      ...safeRow
+    } = row;
     // Frame files are ephemeral processing inputs and are never exposed as retained assets.
-    return { ...row, visualFrames: [], fileSizeBytes: row.fileSizeBytes.toString() };
+    return { ...safeRow, visualFrames: [], fileSizeBytes: row.fileSizeBytes.toString() };
   }
 
 
