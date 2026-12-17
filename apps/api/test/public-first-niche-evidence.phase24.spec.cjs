@@ -61,3 +61,58 @@ test('creator strategy distinguishes public market context from connected-channe
   assert.equal(result.evidenceCoverage.externalMarketDemandMeasured, false);
   assert.equal(result.evidenceCoverage.confidence, 'PROFILE_HYPOTHESIS_WITH_PUBLIC_CONTEXT');
 });
+
+test('idea discovery joins workspace-cached public research without a connected channel', async () => {
+  const { CreatorDiscoveryService } = require('../dist/intelligence/creator-discovery.service');
+  const captured = {};
+  const prisma = {
+    workspaceMembership: {
+      findUnique: async args => {
+        assert.equal(args.where.workspaceId_userId.workspaceId, 'workspace-1');
+        return { role: 'OWNER', workspace: { status: 'ACTIVE' } };
+      },
+    },
+    youTubeChannel: { findFirst: async () => null },
+    creatorResearchRecord: {
+      create: async args => ({ id: 'niche-research-1', ...args.data }),
+      findMany: async args => {
+        captured.researchWhere = args.where;
+        return [
+          { id: 'competitors-1', researchType: 'COMPETITORS', collectedAt: new Date(), result: { candidates: [
+            { channelId: 'UCphoto123456789', title: 'Photography Tutorials', description: 'Beginner camera lessons', candidateScore: 80, subscriberCount: 12000 },
+          ] } },
+          { id: 'trends-1', researchType: 'MARKET_TRENDS', collectedAt: new Date(), result: { topics: [
+            { topic: 'photography tutorials', status: 'accelerating', currentVideoCount: 12, previousVideoCount: 7, currentChannelCount: 4, publishingChange: 0.71 },
+          ] } },
+        ];
+      },
+    },
+  };
+  const billing = {
+    assertFeature: async () => {},
+    assertUsageLimit: async () => {},
+    recordUsage: async () => {},
+  };
+  const service = new CreatorDiscoveryService(prisma, billing);
+  const result = await service.ideas('user-1', 'workspace-1', {
+    idea: 'Photography tutorials',
+    interests: 'camera skills',
+    intendedAudience: 'beginner photographers',
+    goals: 'teach practical skills',
+    preferredFormats: [],
+    useSemanticEmbeddings: false,
+  });
+
+  assert.equal(result.researchCoverage.connectedChannelAvailable, false);
+  assert.equal(result.researchCoverage.externalCompetitorCoverage, true);
+  assert.equal(result.researchCoverage.publicCompetitorCandidates, 1);
+  assert.equal(result.researchCoverage.comparableCreatorsWithTopicOverlap, 1);
+  const photography = result.nicheHypotheses.find(item => item.label === 'photography');
+  assert.ok(photography);
+  assert.equal(photography.evidence.publicEvidenceStatus, 'public_market_sample');
+  assert.equal(photography.evidence.publicCreatorMatches, 1);
+  assert.equal(photography.evidence.publicMarketTopicMatches, 1);
+  assert.equal(result.creatorStrategy.evidenceCoverage.publicMarketContextAvailable, true);
+  assert.equal(captured.researchWhere.workspaceId, 'workspace-1');
+  assert.ok(captured.researchWhere.expiresAt.gt instanceof Date);
+});
