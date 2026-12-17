@@ -141,30 +141,6 @@ export class CreatorDiscoveryService {
 
     await this.meterDiscovery(workspaceId, classificationRecord.id);
 
-    const nicheHypotheses = ranked.slice(0, 8).map((item, index) => ({
-      label: item.keyword, rank: index + 1,
-      rationale: item.evidenceVideoCount
-        ? 'This term appears in the connected channel’s indexed video titles or tags; it is a starting point for niche validation.'
-        : !channel
-          ? 'This term comes from your creator brief. No channel is connected, so there is no channel evidence to assess.'
-          : 'This term comes from your creator brief. No matching evidence was found in the connected channel sample.',
-      evidence: item,
-    }));
-    const creatorStrategy = buildCreatorStrategy({
-      niche: classification.primary?.niche ?? null,
-      subNiche: classification.primary?.subNiche ?? null,
-      intendedAudience: brief.intendedAudience ?? null,
-      goals: brief.goals ?? null,
-      preferredFormats: brief.preferredFormats ?? [],
-      hasConnectedChannel: Boolean(channel),
-      indexedVideos: channel?.videos.length ?? 0,
-      pillars: ranked.slice(0, 5).map(item => ({
-        label: item.keyword,
-        evidenceVideoCount: item.evidenceVideoCount,
-        evidenceStatus: item.evidenceStatus,
-      })),
-    });
-
     const marketRecords = await this.prisma.creatorResearchRecord.findMany({
       where: { workspaceId, researchType: { in: ['COMPETITORS', 'MARKET_TRENDS', 'BENCHMARKS'] }, expiresAt: { gt: new Date() } },
       orderBy: { collectedAt: 'desc' }, take: 30,
@@ -182,6 +158,52 @@ export class CreatorDiscoveryService {
       marketTopics: trendResearch?.topics ?? [],
       benchmarks: benchmarkResearch?.channelRows ?? [],
       benchmarkWindowDays: benchmarkResearch?.windowDays ?? null,
+    });
+
+    const publicCreators = advancedIntelligence.comparableCreators;
+    const nicheHypotheses = ranked.slice(0, 8).map((item, index) => {
+      const publicCreatorMatches = publicCreators.filter(creator => creator.matchedTerms.includes(item.keyword));
+      const marketTopicMatches = advancedIntelligence.topicSignals.filter(topic => topic.overlapTerms.includes(item.keyword));
+      const hasPublicEvidence = publicCreatorMatches.length > 0 || marketTopicMatches.length > 0;
+      const rationale = item.evidenceVideoCount
+        ? 'This term appears in the connected channel’s indexed video titles or tags; it is a starting point for niche validation.'
+        : hasPublicEvidence
+          ? 'This creator-brief term overlaps with cached public creator metadata or sampled market-topic activity. It is market context, not proof of audience demand.'
+          : !channel
+            ? 'This term comes from your creator brief. No matching public sample or connected-channel evidence is available yet.'
+            : 'This term comes from your creator brief. No matching evidence was found in the connected channel or current public sample.';
+      return {
+        label: item.keyword, rank: index + 1, rationale,
+        evidence: {
+          ...item,
+          publicCreatorMatches: publicCreatorMatches.length,
+          publicMarketTopicMatches: marketTopicMatches.length,
+          publicEvidenceStatus: hasPublicEvidence ? 'public_market_sample' : 'no_matching_public_sample',
+          matchingPublicTopics: marketTopicMatches.slice(0, 3).map(topic => topic.topic),
+          matchingPublicCreators: publicCreatorMatches.slice(0, 3).map(creator => ({ channelId: creator.channelId, title: creator.title, relevanceScore: creator.relevanceScore })),
+        },
+      };
+    });
+    const creatorStrategy = buildCreatorStrategy({
+      niche: classification.primary?.niche ?? null,
+      subNiche: classification.primary?.subNiche ?? null,
+      intendedAudience: brief.intendedAudience ?? null,
+      goals: brief.goals ?? null,
+      preferredFormats: brief.preferredFormats ?? [],
+      hasConnectedChannel: Boolean(channel),
+      indexedVideos: channel?.videos.length ?? 0,
+      publicMarketEvidenceAvailable: advancedIntelligence.publicEvidence.hasPublicCompetitorEvidence || advancedIntelligence.publicEvidence.hasMatchingPublicMarketSignals,
+      pillars: ranked.slice(0, 5).map(item => {
+        const hasPublicEvidence = publicCreators.some(creator => creator.matchedTerms.includes(item.keyword))
+          || advancedIntelligence.topicSignals.some(topic => topic.overlapTerms.includes(item.keyword));
+        return {
+          label: item.keyword,
+          evidenceVideoCount: item.evidenceVideoCount,
+          evidenceStatus: item.evidenceStatus === 'observed_in_connected_channel'
+            ? item.evidenceStatus
+            : hasPublicEvidence ? 'public_market_sample' : item.evidenceStatus,
+        };
+      }),
     });
 
     return {
@@ -202,12 +224,12 @@ export class CreatorDiscoveryService {
         indexedVideos: channel?.videos.length ?? 0,
         method: classification.method,
         semanticClassificationAvailable: classification.method === 'openai_embeddings',
-        externalCompetitorCoverage: false,
+        externalCompetitorCoverage: advancedIntelligence.publicEvidence.hasPublicCompetitorEvidence,\n        publicCompetitorCandidates: advancedIntelligence.publicEvidence.publicChannelCandidates,\n        comparableCreatorsWithTopicOverlap: advancedIntelligence.publicEvidence.comparableCreatorsWithTopicOverlap,\n        matchingPublicMarketTopics: advancedIntelligence.publicEvidence.matchingMarketTopicSignals,
       },
       limitations: [
         'Niche matches are hypotheses; validate them with audience research and observed channel performance.',
         classification.method === 'lexical_fallback' ? 'Semantic embeddings were unavailable; results use an explicitly labeled lexical fallback.' : 'Semantic matches use text embeddings against a versioned curated niche taxonomy; they are not proof of market demand.',
-        'Connected-channel matches are internal evidence only. No external competitor or search-demand data is included.',
+        'Public competitor candidates and sampled topic activity are bounded market context, not verified direct competitors, search volume, audience demand, or a growth forecast.',
         'A lack of matching videos does not prove that a niche is underserved.',
       ],
     };
