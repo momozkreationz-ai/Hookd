@@ -47,7 +47,8 @@ test('public opportunity explorer reports missing cache without inventing opport
   assert.deepEqual(result.opportunities, []);
 });
 
-\ntest('Phase 32 content-gap analysis compares cached market evidence without provider calls or metering', async () => {
+
+test('Phase 32 content-gap analysis compares cached market evidence without provider calls or metering', async () => {
   const collectedAt = new Date();
   let usageWrites = 0;
   const prisma = {
