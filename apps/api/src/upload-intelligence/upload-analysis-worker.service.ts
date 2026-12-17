@@ -124,8 +124,8 @@ export class UploadAnalysisWorkerService implements OnModuleInit, OnModuleDestro
       const hasAudio = streams.some(stream => stream.codec_type === 'audio');
       const extractedFrames = await this.visualFrames.extract(filePath, directory, seconds, video.width ?? 512, video.height ?? 288);
       const visualStructure = await this.visualStructure.analyze(filePath);
-      let transcription: TranscriptionOutcome = { text: null, segments: null, status: 'SKIPPED', reason: hasAudio ? 'Transcription was not attempted' : 'No audio stream detected' };
-      if (hasAudio) {
+      let transcription: TranscriptionOutcome = { text: null, segments: null, status: 'SKIPPED', reason: !hasAudio ? 'No audio stream detected' : 'External transcription requires explicit AI-processing consent' };
+      if (hasAudio && row.aiConsentAt !== null) {
         const audioPath = join(directory, 'audio.mp3');
         try {
           await this.extractAudio(filePath, audioPath);
