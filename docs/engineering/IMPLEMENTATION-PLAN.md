@@ -1,0 +1,87 @@
+# Hookd Engineering Implementation Plan
+
+**Status:** Active YouTube-first roadmap  
+**Product name:** Hookd (temporary working name)  
+**Owner:** InfiniTechnologies
+
+## Delivery principles
+
+- Deliver integrated, reviewable milestones rather than isolated demos.
+- Preserve working functionality and avoid unnecessary rewrites.
+- Keep all credentials out of source control.
+- Require automated checks before merging.
+- Distinguish implemented functionality from planned capabilities.
+- Keep platform integrations within documented API permissions and policies.
+- Measure AI quality, latency, provider quota, and cost.
+- Do not activate hosting, deployment, trials, or billing during product development without explicit approval.
+
+## Phases
+
+### 1. Repository and engineering foundation
+Monorepo conventions, workspace tooling, service boundaries, CI, local development, documentation, and security baseline.
+
+### 2. Backend and database foundation
+NestJS API, PostgreSQL, Prisma migrations, identity, sessions, workspaces, roles, tenant isolation, audit events, and API contracts.
+
+### 3. YouTube data foundation
+Authorized OAuth, YouTube API adapter, creator/channel/video metadata, historical metric snapshots, ingestion, provenance, and quota management.
+
+### 4. Creator intelligence
+Niche classification, creator matching, competitor research, outlier detection, trend discovery, and content opportunities, including idea-to-niche discovery for new creators.
+
+### 5. Video upload analysis — retired from launch scope
+The original pre-publication upload workflow is not part of the confirmed product. New uploads and media processing are disabled. Historical code, database tables, and migrations are retained temporarily so the transition is non-destructive; they must not be re-enabled or provisioned as launch dependencies.
+
+### 6. Web dashboard and agency workspace
+Creator analytics, discovery, research, saved items, reports, AI assistant, client workspaces, and collaboration.
+
+### 7. Commercial systems
+Plans, payment-provider adapters, subscriptions, entitlements, usage metering, onboarding, and notifications.
+
+### 8. Production readiness and launch
+Security review, end-to-end validation, backups and restore tests, monitoring, deployment controls, beta, and launch. Hosting/deployment work is a separate track and is not a prerequisite for product development.
+
+### 9. Post-launch platform expansion
+TikTok and Instagram integrations only after YouTube launch, subject to provider approval, available APIs, and a shared platform adapter contract. Flutter mobile application follows separately.
+
+### 10. Audience and growth intelligence
+Provider capability states, authorized audience/growth reporting, and publishing activity.
+
+### 11. Shared Hookd Intelligence Engine
+One authenticated, workspace-scoped intelligence contract shared by web, extension, and future mobile clients.
+
+### 12. Advanced creator intelligence
+Cross-reference saved public competitor research, market-topic signals, and benchmark samples against each creator brief. Return transparent comparable-creator relevance, evidence-qualified topic signals, benchmark context, evidence gaps, and testable content experiments. Preserve first-time creator support and clearly distinguish hypotheses from observed evidence.
+
+### 16. YouTube-first, media-free product realignment
+Remove upload workflows from the active product, disable media workers and storage access, make YouTube the only available launch platform, preserve historical schema safely, and align product documentation and UI. See the Phase 16 decision record for audit findings and acceptance criteria.
+
+### 17. YouTube intelligence excellence
+Reduce recurring YouTube API and database costs while improving research freshness. Cache competitor discovery for 12 hours and market-trend research for 6 hours, bypassing usage metering for fresh cache hits. Incrementally scan the newest uploads until the first known video, refresh a bounded set of recent known videos, and write metric snapshots only when values change. Every score must expose its evidence, sample size, freshness, confidence, and limitations. Avoid downloading or storing video media.
+
+### 18. Robust channel-relative outlier intelligence
+Separate observed snapshot-to-snapshot view velocity from lifetime views/day proxies. Use a median baseline and median absolute deviation, require at least five videos with comparable observations, exclude snapshot intervals shorter than one hour, classify outlier strength and confidence, and surface evidence and limitations in the Discover experience. Do not claim causality or cross-channel comparisons from within-channel scores.
+
+
+### 19. Freshness-aware YouTube video refresh
+After the first bounded backfill, stop refreshing unchanged video records on every manual sync. Fetch new uploads immediately and refresh existing videos only when their last successful metadata/metric sync is at least 24 hours old. Report videos skipped as fresh separately from videos fetched and metric snapshots skipped.
+
+## Phase exit requirements
+
+A phase is complete only when its documented acceptance criteria, automated tests, integration checks, security requirements, and relevant product behavior pass. A green unit-test workflow alone is not proof of production readiness. No phase is considered complete based on a plan or documentation alone.
+
+### 19. Quota-efficient creator benchmarking
+Cache benchmark cohorts by workspace and reporting window for six hours. Return cache hits without repeating YouTube search/detail requests or charging another research usage unit. Limit benchmark cohorts to the connected channel plus up to five previously discovered comparable public channels. Surface benchmark coverage, sample sizes, freshness, public-metric limitations, and cache savings in Discover. Do not download or store video media.
+
+### 20. Phrase-aware YouTube topic and opportunity intelligence
+Extract adjacent two-word phrases as well as individual keywords from connected-channel and sampled public YouTube titles. Upgrade the market-trend cache payload version so stale unigram-only results are refreshed. Join channel topic evidence with cached public competitor and market-trend samples. Keep lifetime views/day proxies separate from observed snapshot velocity, omit unavailable score components rather than treating missing evidence as zero, and show score coverage and limitations. Expose phrase clusters, market trends, and evidence-qualified opportunities in Discover. Never claim search volume or demand from YouTube Data API title samples.
+
+### 21. Public video-level competitive intelligence
+Extend the six-hour YouTube market-trend research with a small cached sample of public video metadata: title, channel, publish date, public views/likes/comments, duration, and external thumbnail reference. Rank examples using an explicitly labeled lifetime views/day proxy, never as live velocity. Show examples alongside phrase trends to help creators study actual content packaging. Do not download or store video, audio, frame, or thumbnail media; do not infer private CTR, impressions, retention, or revenue.
+
+### 22. Intelligent YouTube content opportunity scoring
+Combine connected-channel topic coverage and observed snapshot performance with cached public topic publishing activity, sampled competitor video coverage, and title-packaging patterns. Return a bounded, explainable score with component weights, evidence coverage, confidence, competition context, and public examples. Reuse Phase 20/21 cached data; do not add YouTube requests, media storage, paid providers, database migrations, or infrastructure. Never equate publishing volume with search demand or infer private analytics.
+
+## Current product milestone
+
+Phases 16 through 22 are merged. The next milestone is product-level validation of the new opportunity rankings against real creator workflows before Phase 23 is scoped. Hosting, deployment, trials, and billing activation remain out of scope.
