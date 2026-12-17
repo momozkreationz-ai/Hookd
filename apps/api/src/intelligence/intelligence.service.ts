@@ -84,7 +84,7 @@ export class IntelligenceService {
     const velocities = observed.map(video => video.velocityPerDay);
     const baseline = median(velocities);
     const mad = median(velocities.map(value => Math.abs(value - baseline)));
-    const robustScale = Math.max(mad * 1.4826, baseline * 0.1, 1);
+    const robustScale = Math.max(mad, baseline * 0.06745, 0.6745);
     const enoughEvidence = observed.length >= 5;
     for (const video of mapped) {
       if (video.measurementBasis !== 'OBSERVED_SNAPSHOT_DELTA' || !enoughEvidence || baseline <= 0) {
