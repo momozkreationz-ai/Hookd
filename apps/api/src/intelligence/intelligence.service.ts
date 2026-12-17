@@ -100,11 +100,13 @@ export class IntelligenceService {
           : video.outlierScore >= 1.5 ? 'ABOVE_BASELINE' : 'NORMAL';
     }
     const confidence = observed.length >= 30 ? 'high' : observed.length >= 10 ? 'medium' : observed.length >= 5 ? 'low' : 'insufficient';
-    return { channel, videos: mapped, baseline, observedSampleSize: observed.length, proxySampleSize: mapped.length - observed.length, mad, confidence };
+    const proxySampleSize = mapped.filter(video => video.measurementBasis === 'LIFETIME_VIEWS_PER_DAY_PROXY').length;
+    const insufficientIntervalSampleSize = mapped.filter(video => video.measurementBasis === 'INSUFFICIENT_SNAPSHOT_INTERVAL').length;
+    return { channel, videos: mapped, baseline, observedSampleSize: observed.length, proxySampleSize, insufficientIntervalSampleSize, mad, confidence };
   }
 
   async overview(userId: string, workspaceId: string) {
-    const { channel, videos, baseline, observedSampleSize, proxySampleSize, confidence } = await this.load(userId, workspaceId);
+    const { channel, videos, baseline, observedSampleSize, proxySampleSize, insufficientIntervalSampleSize, confidence } = await this.load(userId, workspaceId);
     const totalViews = videos.reduce((sum, video) => sum + video.views, 0);
     const recent = videos.filter(video => video.publishedAt && Date.now() - video.publishedAt.getTime() <= 30 * 86_400_000);
     const top = [...videos].sort((a, b) => b.outlierScore - a.outlierScore || b.viewsPerDay - a.viewsPerDay).slice(0, 5);
@@ -115,13 +117,13 @@ export class IntelligenceService {
       videosPublishedLast30Days: recent.length, medianDailyViewVelocity: Math.round(baseline),
       topPerformers: top.map(video => ({ ...video, publishedAt: video.publishedAt?.toISOString() ?? null })),
       dataQuality: { snapshotCoverage: videos.length ? observedSampleSize / videos.length : 0,
-        observedVelocitySampleSize: observedSampleSize, proxyOnlyVideos: proxySampleSize, confidence,
+        observedVelocitySampleSize: observedSampleSize, proxyOnlyVideos: proxySampleSize, insufficientSnapshotIntervals: insufficientIntervalSampleSize, confidence,
         snapshotsAvailable: observedSampleSize >= 5, note: 'Outlier comparisons use only videos with at least two timestamped observations. Lifetime views/day is shown as a proxy but is never mixed into the observed-velocity baseline.' },
     };
   }
 
   async outliers(userId: string, workspaceId: string) {
-    const { videos, baseline, observedSampleSize, proxySampleSize, confidence, mad } = await this.load(userId, workspaceId);
+    const { videos, baseline, observedSampleSize, proxySampleSize, insufficientIntervalSampleSize, confidence, mad } = await this.load(userId, workspaceId);
     const results = videos.filter(video => video.outlierClass === 'OUTLIER' || video.outlierClass === 'STRONG_OUTLIER')
       .sort((a, b) => b.outlierScore - a.outlierScore).slice(0, 30);
     const status = observedSampleSize >= 5 ? 'AVAILABLE' : 'INSUFFICIENT_DATA';
@@ -131,7 +133,7 @@ export class IntelligenceService {
         ? 'Outliers are ranked against the median observed daily view velocity of this channel.'
         : 'Hookd needs at least five videos with two sufficiently separated metric snapshots before it can make a reliable within-channel outlier comparison.',
       baselineDailyViews: Math.round(baseline), baselineSampleSize: observedSampleSize,
-      proxyOnlyVideos: proxySampleSize, confidence, medianAbsoluteDeviation: Number(mad.toFixed(2)), count: results.length,
+      proxyOnlyVideos: proxySampleSize, insufficientSnapshotIntervals: insufficientIntervalSampleSize, confidence, medianAbsoluteDeviation: Number(mad.toFixed(2)), count: results.length,
       items: results.map(video => ({
         ...video, publishedAt: video.publishedAt?.toISOString() ?? null,
         explanation: video.outlierClass === 'STRONG_OUTLIER'
