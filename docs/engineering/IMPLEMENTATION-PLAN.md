@@ -66,6 +66,9 @@ Separate observed snapshot-to-snapshot view velocity from lifetime views/day pro
 
 A phase is complete only when its documented acceptance criteria, automated tests, integration checks, security requirements, and relevant product behavior pass. A green unit-test workflow alone is not proof of production readiness. No phase is considered complete based on a plan or documentation alone.
 
+### 19. Quota-efficient creator benchmarking
+Cache benchmark cohorts by workspace and reporting window for six hours. Return cache hits without repeating YouTube search/detail requests or charging another research usage unit. Limit benchmark cohorts to the connected channel plus up to five previously discovered comparable public channels. Surface benchmark coverage, sample sizes, freshness, public-metric limitations, and cache savings in Discover. Do not download or store video media.
+
 ## Current product milestone
 
-Phase 16 is merged. Complete Phase 17 on the develop line without changing hosting or deployment; then continue the remaining YouTube intelligence quality work as separate reviewable milestones.
+Phases 16, 17, and 18 are merged. Phase 19 is the active development milestone: reduce repeated benchmark API quota use and make the benchmarking experience directly accessible in the YouTube-first Discover workflow. Hosting, deployment, trials, and billing activation remain out of scope.
