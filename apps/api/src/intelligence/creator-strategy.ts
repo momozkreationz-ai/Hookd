@@ -12,6 +12,7 @@ export type CreatorStrategyInput = {
   preferredFormats: string[];
   hasConnectedChannel: boolean;
   indexedVideos: number;
+  publicMarketEvidenceAvailable?: boolean;
   pillars: CreatorStrategyPillar[];
 };
 
@@ -29,7 +30,11 @@ export function buildCreatorStrategy(input: CreatorStrategyInput) {
     evidence: {
       status: pillar.evidenceStatus,
       matchingVideos: pillar.evidenceVideoCount,
-      source: input.hasConnectedChannel ? 'connected_channel_sample_and_creator_brief' : 'creator_brief_only',
+      source: pillar.evidenceStatus === 'observed_in_connected_channel'
+        ? 'connected_channel_sample_and_creator_brief'
+        : pillar.evidenceStatus === 'public_market_sample'
+          ? 'cached_public_competitor_and_market_research'
+          : 'creator_brief_only',
     },
     starterIdeas: formats.slice(0, 2).map(format => ({
       format,
@@ -49,6 +54,7 @@ export function buildCreatorStrategy(input: CreatorStrategyInput) {
       ],
     };
   });
+  const publicMarketEvidenceAvailable = input.publicMarketEvidenceAvailable === true;
   return {
     stage: input.hasConnectedChannel ? 'EXISTING_CREATOR' : 'STARTING_CREATOR',
     positioningHypothesis: {
@@ -72,8 +78,11 @@ export function buildCreatorStrategy(input: CreatorStrategyInput) {
       creatorBriefProvided: true,
       connectedChannelAvailable: input.hasConnectedChannel,
       indexedVideos: input.indexedVideos,
+      publicMarketContextAvailable: publicMarketEvidenceAvailable,
       externalMarketDemandMeasured: false,
-      confidence: input.hasConnectedChannel && input.indexedVideos >= 10 ? 'PARTIAL_CHANNEL_EVIDENCE' : 'PROFILE_HYPOTHESIS_ONLY',
+      confidence: input.hasConnectedChannel && input.indexedVideos >= 10
+        ? 'PARTIAL_CHANNEL_EVIDENCE'
+        : publicMarketEvidenceAvailable ? 'PROFILE_HYPOTHESIS_WITH_PUBLIC_CONTEXT' : 'PROFILE_HYPOTHESIS_ONLY',
     },
   };
 }
