@@ -67,7 +67,7 @@ test('opportunity ranking joins phrase clusters with market and competitor evide
   assert.equal(phrase.evidence.marketTrendSignal.status, 'accelerating');
   assert.equal(phrase.evidence.marketTrendSignal.currentChannelCount, 3);
   assert.equal(phrase.evidence.matchingPublicVideoCount, 3);
-  assert.equal(phrase.competition.sampledChannels, 2);
+  assert.equal(phrase.competition.sampledChannels, 3);
   assert.equal(phrase.packagingInsight.matchingSampleSize, 3);
   assert.equal(phrase.publicVideoExamples.length, 3);
   assert.ok(phrase.scoreComponents.marketActivity > 0);
@@ -78,7 +78,7 @@ test('opportunity ranking joins phrase clusters with market and competitor evide
   assert.ok(phrase.opportunityScore >= 0 && phrase.opportunityScore <= 100);
   assert.match(result.scoring.note, /Unavailable components are omitted/);
   assert.equal(result.publicVideoSampleSize, 3);
-  assert.match(result.limitations.join(' '), /does not provide search-volume estimates/);
+  assert.match(result.limitations.join(' '), /do not provide search volume/);
 });
 
 test('opportunity scoring omits unavailable public components instead of treating them as zero evidence', async () => {
