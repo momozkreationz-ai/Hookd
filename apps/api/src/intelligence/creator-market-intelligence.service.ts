@@ -58,7 +58,7 @@ export class CreatorMarketIntelligenceService {
     // A cached result avoids another YouTube search.list call (100 quota units).
     if (ids.size === 0) {
       const cached = await this.prisma.creatorResearchRecord.findFirst({
-        where: { workspaceId, researchType: 'COMPETITORS', query: cleanQuery, expiresAt: { gt: new Date() } },
+        where: { workspaceId, researchType: 'COMPETITORS', query: cleanQuery, collectedAt: { gt: new Date(Date.now() - COMPETITOR_CACHE_TTL_MS) }, expiresAt: { gt: new Date() } },
         orderBy: { collectedAt: 'desc' },
       });
       if (cached) {
@@ -195,7 +195,7 @@ export class CreatorMarketIntelligenceService {
     await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
     if (![7, 30, 90].includes(windowDays)) throw new BadRequestException('windowDays must be 7, 30, or 90');
     const cached = await this.prisma.creatorResearchRecord.findFirst({
-      where: { workspaceId, researchType: 'MARKET_TRENDS', query: String(windowDays), expiresAt: { gt: new Date() } },
+      where: { workspaceId, researchType: 'MARKET_TRENDS', query: String(windowDays), collectedAt: { gt: new Date(Date.now() - MARKET_TRENDS_CACHE_TTL_MS) }, expiresAt: { gt: new Date() } },
       orderBy: { collectedAt: 'desc' },
     });
     if (cached) {
