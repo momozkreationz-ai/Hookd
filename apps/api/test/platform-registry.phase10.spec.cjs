@@ -36,8 +36,9 @@ test('platform registry explicitly marks TikTok and Instagram analytics unavaila
     instagram: { id: 'instagram-account' },
   }).listForWorkspace('user-1', 'workspace-1');
   for (const platform of result.filter(item => item.platform !== 'YOUTUBE')) {
-    assert.equal(platform.capabilityStates.OWNED_MEDIA_INSIGHTS, 'UNAVAILABLE');
-    assert.equal(platform.capabilityStates.AUDIENCE_INSIGHTS, 'UNAVAILABLE');
+    assert.equal(platform.state, 'NOT_IMPLEMENTED');
+    assert.equal(platform.capabilityStates.OWNED_MEDIA_INSIGHTS, 'NOT_APPLICABLE');
+    assert.equal(platform.capabilityStates.AUDIENCE_INSIGHTS, 'NOT_APPLICABLE');
   }
 });
 
