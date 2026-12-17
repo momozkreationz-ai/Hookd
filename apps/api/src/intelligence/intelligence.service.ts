@@ -232,7 +232,6 @@ export class IntelligenceService {
       };
       const availableScore = Object.values(scoreComponents).filter((score): score is number => score !== null);
       const opportunityScore = Number(availableScore.reduce((sum, score) => sum + score, 0).toFixed(1));
-      const scoreCoveragePercent = Object.values(scoreComponents).filter(score => score !== null).reduce((sum, score) => sum + (score === scoreComponents.observedPerformance ? 35 : 0), 0);
       const availableWeight = (scoreComponents.observedPerformance === null ? 0 : 35) + 15 + 15 +
         (scoreComponents.publicCompetitorEvidence === null ? 0 : 15) + (scoreComponents.marketTrendEvidence === null ? 0 : 20);
       const evidenceCoverage = Number(availableWeight.toFixed(0));
