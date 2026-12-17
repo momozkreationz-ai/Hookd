@@ -4,12 +4,13 @@ const { CreatorExperimentService } = require('../dist/intelligence/creator-exper
 
 function fixture(role = 'OWNER', videos = []) {
   const records = [];
+  let nextId = 0;
   const prisma = {
     workspaceMembership: { findUnique: async () => ({ role, workspace: { status: 'ACTIVE' } }) },
     youTubeVideo: { findMany: async () => videos },
     savedWorkspaceItem: {
       findMany: async () => records,
-      create: async ({ data }) => { const item = { id: 'experiment-1', ...data }; records.unshift(item); return item; },
+      create: async ({ data }) => { const item = { id: `experiment-${++nextId}`, ...data }; records.unshift(item); return item; },
       findFirst: async ({ where }) => records.find(item => item.id === where.id && item.workspaceId === where.workspaceId && item.itemType === 'IDEA') || null,
       update: async ({ where, data }) => { const item = records.find(row => row.id === where.id); Object.assign(item, data); return item; },
     },
@@ -142,13 +143,12 @@ test('experiment learning insights require three reviewed measured experiments i
       status: 'REVIEWED', publishedUrl: 'https://youtu.be/' + videoIds[index],
       outcomeNote: index === 0 ? 'Audience requested part two' : '',
     });
-    const item = service;
-    void item;
+
   }
   const insights = await service.insights('user-1', 'workspace-1');
   assert.equal(insights.reviewedExperiments, 3);
   assert.equal(insights.experimentsWithMeasuredPerformance, 3);
   assert.equal(insights.patterns.length, 1);
   assert.equal(insights.patterns[0].sampleSize, 3);
-  assert.equal(insights.patterns[0].medianObservedChangePerHour.views, 275);
+  assert.equal(insights.patterns[0].medianObservedChangePerHour.views, 300);
 });
