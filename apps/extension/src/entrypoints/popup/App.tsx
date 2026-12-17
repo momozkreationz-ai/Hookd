@@ -78,7 +78,7 @@ export default function App() {
   const [draftId, setDraftId] = useState('');
   const [publishedVideoId, setPublishedVideoId] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('Sign in to Hookd, select a workspace and choose a video for private analysis.');
+  const [message, setMessage] = useState('Sign in to Hookd to access YouTube creator intelligence, niche discovery and channel insights. Video uploads are not part of this release.');
   const valid = !!file && TYPES.includes(file.type) && file.size > 0 && file.size <= MAX_BYTES;
   const selectedWorkspace = useMemo(() => session?.workspaces.find(w => w.id === workspaceId), [session, workspaceId]);
 
@@ -386,51 +386,12 @@ export default function App() {
           {history.slice(0, 8).map(item => <button key={item.id} onClick={() => { setAnalysis(null); setDraftId(''); void refreshAnalysis(item.id); }} style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 7, padding: 7, background: '#111d30', border: 0, borderRadius: 5, color: '#dce8fa', cursor: 'pointer', fontSize: 11 }}>{item.title} · {item.status}</button>)}
           {!history.length && <p style={{ color: '#7f91aa', fontSize: 10 }}>Your recent analyses will appear here.</p>}
         </section>
-        <label style={{ display: 'block', marginTop: 12, padding: 12, border: '1px solid #34445f', borderRadius: 9, fontSize: 12 }}>
-          <strong>Select video</strong>
-          <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" onChange={e => { setFile(e.target.files?.[0] || null); setConsent(false); setAiConsent(false); setAnalysis(null); setDraftId(''); }} style={{ display: 'block', marginTop: 9, width: '100%' }} />
-        </label>
-        {file && <>
-          <p style={{ fontSize: 11, color: '#c6d3e8' }}>{file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB · {file.type || 'unknown type'}</p>
-          <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Video title<input value={title} onChange={e => setTitle(e.target.value)} placeholder={file.name} maxLength={200} style={inputStyle} /></label>
-          <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Description<textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={5000} rows={3} style={inputStyle} /></label>
-          <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Tags (comma separated)<input value={tags} onChange={e => setTags(e.target.value)} placeholder="tutorial, creator tips" style={inputStyle} /></label>
-          <label style={{ display: 'flex', gap: 8, marginTop: 12, fontSize: 11, lineHeight: 1.45 }}>
-            <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I authorize Hookd to upload this selected video to private storage and perform technical/media inspection.
-          </label>
-          <label style={{ display: 'flex', gap: 8, marginTop: 9, fontSize: 11, lineHeight: 1.45 }}>
-            <input type="checkbox" checked={aiConsent} onChange={e => setAiConsent(e.target.checked)} /> I separately opt in to AI interpretation of the transcript and sampled frames. Optional; provider processing may incur costs.
-          </label>
-          <button disabled={!valid || !consent || busy || !selectedWorkspace} onClick={() => void startAnalysis()} style={{ ...buttonStyle, opacity: valid && consent && !busy ? 1 : 0.45 }}>{busy ? 'Working…' : 'Upload and analyze video'}</button>
-          {!valid && <p style={{ color: '#ffbd76', fontSize: 11 }}>Use MP4, MOV, WebM or MKV up to 2 GB.</p>}
-          {draftId && <button onClick={() => void retryUpload()} disabled={busy || !file} style={{ ...buttonStyle, background: '#31577f' }}>Retry saved upload</button>}
-        </>}
-        {analysis && <section style={{ marginTop: 14, borderTop: '1px solid #34445f', paddingTop: 12 }}>
-          <strong style={{ fontSize: 13 }}>{analysis.title || 'Video analysis'}</strong>
-          <p style={{ color: '#8dbdff', fontSize: 12 }}>Status: {analysis.status} · AI: {analysis.aiAnalysisStatus || 'NOT_REQUESTED'}</p>
-          {!['COMPLETED', 'FAILED', 'CANCELLED'].includes(analysis.status) && <button onClick={() => void cancelAnalysis()} disabled={busy} style={{ ...buttonStyle, background: '#34445f' }}>Cancel analysis</button>}
-          {analysis.findings?.map(f => <article key={f.id} style={{ marginTop: 10, padding: 10, borderRadius: 8, background: '#111d30' }}>
-            <p style={{ margin: 0, color: '#8dbdff', fontSize: 10 }}>{f.category} · {f.confidence} confidence</p>
-            <strong style={{ fontSize: 12 }}>{f.title}</strong>
-            <p style={{ color: '#c6d3e8', fontSize: 11, lineHeight: 1.45 }}>{f.explanation}</p>
-            {f.recommendation && <p style={{ color: '#a8d4ff', fontSize: 11, lineHeight: 1.45 }}>Recommendation: {f.recommendation}</p>}
-            <div style={{ display: 'flex', gap: 7, marginTop: 7 }}><button onClick={() => void sendFindingFeedback(f.id, 'ACCEPTED')} style={{ flex: 1, padding: 6, background: '#173b36', color: '#9ce5ca', border: 0, borderRadius: 5, fontSize: 10 }}>Useful</button><button onClick={() => void sendFindingFeedback(f.id, 'REJECTED')} style={{ flex: 1, padding: 6, background: '#422b35', color: '#ffc2cb', border: 0, borderRadius: 5, fontSize: 10 }}>Not useful</button></div>
-            {f.evidence && <details style={{ fontSize: 10, color: '#91a4bf' }}><summary>Evidence</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(f.evidence, null, 2)}</pre></details>}
-          </article>)}
-          {analysis.status === 'COMPLETED' && <div style={{ marginTop: 12, padding: 10, background: '#111d30', borderRadius: 8 }}>
-            <strong style={{ fontSize: 12 }}>Published video performance</strong>
-            <p style={{ color: '#91a4bf', fontSize: 10 }}>Connect this analysis to a video on a YouTube channel linked to this workspace. Hookd captures public view, like and comment counts.</p>
-            <input value={publishedVideoId} onChange={e => setPublishedVideoId(e.target.value)} placeholder="YouTube video ID (11 characters)" maxLength={11} style={inputStyle} />
-            <button disabled={busy || publishedVideoId.trim().length !== 11} onClick={() => void captureOutcome()} style={buttonStyle}>Capture performance snapshot</button>
-            {analysis.publishedVideoUrl && <p style={{ fontSize: 10, color: '#8dbdff' }}>Linked: {analysis.publishedVideoUrl}</p>}
-            {analysis.outcomeSnapshots?.map((snapshot, index) => <p key={index} style={{ fontSize: 10, color: '#c6d3e8' }}>{new Date(snapshot.capturedAt).toLocaleString()} · {snapshot.views.toLocaleString()} views · {snapshot.likes ?? '—'} likes · {snapshot.comments ?? '—'} comments</p>)}
-          </div>}
-          {analysis.transcriptText && <details style={{ marginTop: 10, fontSize: 11 }}><summary>Transcript</summary><p style={{ whiteSpace: 'pre-wrap', color: '#c6d3e8' }}>{analysis.transcriptText}</p></details>}
-          {!!analysis.visualFrames?.length && <div style={{ marginTop: 10 }}><strong style={{ fontSize: 11 }}>Sampled frames</strong><div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>{analysis.visualFrames.map(frame => <figure key={frame.timestampSeconds} style={{ margin: 0 }}><img src={frame.imageUrl} alt={`Frame at ${frame.timestampSeconds}s`} style={{ width: '100%', borderRadius: 5 }} /><figcaption style={{ fontSize: 10, color: '#a8b6cc' }}>{frame.timestampSeconds}s</figcaption></figure>)}</div></div>}
-        </section>}
-      </>}
+        <section style={{ marginTop: 12, padding: 12, border: '1px solid #34445f', borderRadius: 9 }}>
+          <strong style={{ fontSize: 12 }}>YouTube-first intelligence</strong>
+          <p style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5 }}>Hookd analyzes authorized YouTube channel data and public video information. It does not accept, upload, download or host video files. TikTok and Instagram support will follow after the YouTube release.</p>
+        </section>
       <p role="status" style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
-      <p style={{ color: '#71839c', fontSize: 10, lineHeight: 1.4 }}>AI analysis runs only when separately enabled by the platform and explicitly authorized here. Uploads go directly to private object storage using a short-lived signed URL. The extension does not read Studio page contents or publish on your behalf.</p>
+      <p style={{ color: '#71839c', fontSize: 10, lineHeight: 1.4 }}>The extension is a companion to Hookd's YouTube-first intelligence dashboard. It does not upload or store videos, scrape private Studio pages, or publish content.</p>
     </main>
   );
 }
