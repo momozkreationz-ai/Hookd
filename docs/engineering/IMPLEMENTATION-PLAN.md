@@ -57,7 +57,10 @@ Cross-reference saved public competitor research, market-topic signals, and benc
 Remove upload workflows from the active product, disable media workers and storage access, make YouTube the only available launch platform, preserve historical schema safely, and align product documentation and UI. See the Phase 16 decision record for audit findings and acceptance criteria.
 
 ### 17. YouTube intelligence excellence
-Reduce recurring YouTube API and database costs while improving research freshness. Cache competitor discovery for 12 hours and market-trend research for 6 hours, bypassing usage metering for fresh cache hits. Incrementally scan the newest uploads until the first known video, refresh a bounded set of recent known videos, and write metric snapshots only when values change. Then improve channel-relative outlier detection, topic/keyword opportunity scoring, thumbnail/title research using provider references only, and evidence transparency. Every score must expose its evidence, sample size, freshness, confidence, and limitations. Avoid downloading or storing video media.
+Reduce recurring YouTube API and database costs while improving research freshness. Cache competitor discovery for 12 hours and market-trend research for 6 hours, bypassing usage metering for fresh cache hits. Incrementally scan the newest uploads until the first known video, refresh a bounded set of recent known videos, and write metric snapshots only when values change. Every score must expose its evidence, sample size, freshness, confidence, and limitations. Avoid downloading or storing video media.
+
+### 18. Robust channel-relative outlier intelligence
+Separate observed snapshot-to-snapshot view velocity from lifetime views/day proxies. Use a median baseline and median absolute deviation, require at least five videos with comparable observations, exclude snapshot intervals shorter than one hour, classify outlier strength and confidence, and surface evidence and limitations in the Discover experience. Do not claim causality or cross-channel comparisons from within-channel scores.
 
 ## Phase exit requirements
 
