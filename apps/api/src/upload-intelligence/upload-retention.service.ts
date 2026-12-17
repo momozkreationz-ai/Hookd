@@ -6,6 +6,7 @@ import { StorageService } from '../storage/storage.service';
 const CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 const BATCH_SIZE = 100;
 const INCOMPLETE_UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const STALE_ANALYSIS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 interface StoredFrame { storageKey?: unknown; }
 
@@ -32,7 +33,7 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
       const now = new Date();
       await this.expireAbandonedUploads(new Date(now.getTime() - INCOMPLETE_UPLOAD_MAX_AGE_MS), now);
       await this.expireSourceVideos(now);
-      await this.expireDerivedFrames(now);
+      await this.expireDerivedFrames();
     } catch (error) {
       this.logger.error(`Retention sweep failed: ${error instanceof Error ? error.message : 'unknown error'}`);
     } finally {
@@ -89,21 +90,31 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
   private async expireSourceVideos(now: Date): Promise<void> {
     const rows = await this.prisma.uploadAnalysis.findMany({
       where: {
-        status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] },
         assetStorageKey: { not: null },
-        assetExpiresAt: { lte: now },
+        OR: [
+          { status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] } },
+          { status: { in: ['QUEUED', 'ANALYZING'] }, updatedAt: { lte: new Date(now.getTime() - STALE_ANALYSIS_MAX_AGE_MS) } },
+        ],
       },
       take: BATCH_SIZE,
-      orderBy: { assetExpiresAt: 'asc' },
-      select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, workspaceId: true, createdByUserId: true, assetStorageKey: true, status: true },
     });
     for (const row of rows) {
       if (!row.assetStorageKey) continue;
       try {
         await this.storage.deletePrivateObject(row.assetStorageKey);
         await this.prisma.uploadAnalysis.updateMany({
-          where: { id: row.id, assetStorageKey: row.assetStorageKey, status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] } },
-          data: { assetStorageKey: null, assetExpiresAt: null },
+          where: {
+            id: row.id, assetStorageKey: row.assetStorageKey,
+            ...(['QUEUED', 'ANALYZING'].includes(row.status)
+              ? { status: row.status, updatedAt: { lte: new Date(now.getTime() - STALE_ANALYSIS_MAX_AGE_MS) } }
+              : { status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] } }),
+          },
+          data: {
+            assetStorageKey: null, assetExpiresAt: null,
+            ...(['QUEUED', 'ANALYZING'].includes(row.status) ? { status: 'FAILED', failureCode: 'ANALYSIS_WORKER_STALE' } : {}),
+          },
         });
         await this.prisma.auditLog.create({ data: {
           workspaceId: row.workspaceId, actorUserId: row.createdByUserId,
@@ -116,9 +127,9 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async expireDerivedFrames(now: Date): Promise<void> {
+  private async expireDerivedFrames(): Promise<void> {
     const rows = await this.prisma.uploadAnalysis.findMany({
-      where: { derivedAssetsExpiresAt: { lte: now }, visualFrames: { not: Prisma.DbNull } },
+      where: { visualFrames: { not: Prisma.DbNull } },
       take: BATCH_SIZE,
       orderBy: { derivedAssetsExpiresAt: 'asc' },
       select: { id: true, workspaceId: true, createdByUserId: true, visualFrames: true },
@@ -140,7 +151,7 @@ export class UploadRetentionService implements OnModuleInit, OnModuleDestroy {
       }
       if (failed) continue;
       await this.prisma.uploadAnalysis.updateMany({
-        where: { id: row.id, derivedAssetsExpiresAt: { lte: now } },
+        where: { id: row.id, visualFrames: { not: Prisma.DbNull } },
         data: { visualFrames: Prisma.DbNull, derivedAssetsExpiresAt: null },
       });
       await this.prisma.auditLog.create({ data: {

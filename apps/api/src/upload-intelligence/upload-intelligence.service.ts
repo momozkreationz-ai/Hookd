@@ -240,16 +240,17 @@ export class UploadIntelligenceService {
       include: { findings: { orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }] } },
     });
     if (!row) throw new NotFoundException('Upload analysis not found');
-    const storedFrames = Array.isArray(row.visualFrames) ? row.visualFrames as Array<{ timestampSeconds: number; storageKey: string; width: number; height: number; contentType: string }> : [];
-    const visualFrames = await Promise.all(storedFrames.map(async frame => ({
-      timestampSeconds: frame.timestampSeconds,
-      width: frame.width,
-      height: frame.height,
-      contentType: frame.contentType,
-      imageUrl: await this.storage.createPrivateReadUrl(frame.storageKey),
-      urlExpiresInSeconds: 300,
-    })));
-    return { ...row, visualFrames, fileSizeBytes: row.fileSizeBytes.toString() };
+    // Internal object keys and multipart credentials are never exposed to clients.
+    const {
+      assetStorageKey: _assetStorageKey,
+      assetExpiresAt: _assetExpiresAt,
+      multipartUploadId: _multipartUploadId,
+      multipartPartSizeBytes: _multipartPartSizeBytes,
+      derivedAssetsExpiresAt: _derivedAssetsExpiresAt,
+      ...safeRow
+    } = row;
+    // Frame files are ephemeral processing inputs and are never exposed as retained assets.
+    return { ...safeRow, visualFrames: [], fileSizeBytes: row.fileSizeBytes.toString() };
   }
 
 
