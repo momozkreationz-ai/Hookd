@@ -7,18 +7,18 @@ const KIND = 'CREATOR_CONTENT_EXPERIMENT';
 export class CreatorExperimentService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async membership(userId: string, workspaceId: string) {
+  private async membership(userId: string, workspaceId: string, requireEditor = true) {
     const member = await this.prisma.workspaceMembership.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
       include: { workspace: { select: { status: true } } },
     });
     if (!member || member.workspace.status !== 'ACTIVE') throw new NotFoundException('Workspace not found');
-    if (member.role === 'VIEWER') throw new ForbiddenException('Editor access is required to manage content experiments');
+    if (requireEditor && member.role === 'VIEWER') throw new ForbiddenException('Editor access is required to manage content experiments');
     return member;
   }
 
   async list(userId: string, workspaceId: string) {
-    await this.membership(userId, workspaceId);
+    await this.membership(userId, workspaceId, false);
     const items = await this.prisma.savedWorkspaceItem.findMany({
       where: { workspaceId, itemType: 'IDEA' }, orderBy: { createdAt: 'desc' }, take: 100,
     });
