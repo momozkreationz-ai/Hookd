@@ -50,6 +50,11 @@ export class IntelligenceController {
     return this.experiments.list(user.sub, workspaceId);
   }
 
+  @Get('experiments/insights')
+  experimentInsights(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string) {
+    return this.experiments.insights(user.sub, workspaceId);
+  }
+
   @Post('experiments')
   createExperiment(@CurrentUser() user: AuthenticatedUser, @Param('workspaceId') workspaceId: string, @Body() dto: CreateCreatorExperimentDto) {
     return this.experiments.create(user.sub, workspaceId, dto);
