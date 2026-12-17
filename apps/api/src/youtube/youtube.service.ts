@@ -169,7 +169,7 @@ export class YouTubeService {
         take: 500,
         include: { snapshots: { orderBy: { capturedAt: 'desc' }, take: 1 } },
       });
-      const knownByPlatformId = new Map(knownRows.map(row => [row.platformId, row]));
+      const knownByPlatformId = new Map(knownRows.map(row => [row.platformId, row] as const));
       const uploadsPlaylist = channelItem.contentDetails?.relatedPlaylists?.uploads;
       const newVideoIds: string[] = [];
       const newVideoIdSet = new Set<string>();
