@@ -2,10 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { CreatorExperimentService } = require('../dist/intelligence/creator-experiment.service');
 
-function fixture(role = 'OWNER') {
+function fixture(role = 'OWNER', videos = []) {
   const records = [];
   const prisma = {
     workspaceMembership: { findUnique: async () => ({ role, workspace: { status: 'ACTIVE' } }) },
+    youTubeVideo: { findMany: async () => videos },
     savedWorkspaceItem: {
       findMany: async () => records,
       create: async ({ data }) => { const item = { id: 'experiment-1', ...data }; records.unshift(item); return item; },
@@ -67,4 +68,57 @@ test('published links must use HTTPS and experiment updates are workspace-scoped
   await assert.rejects(() => service.update('user-1', 'workspace-other', 'experiment-1', {
     status: 'PUBLISHED',
   }), error => error.getStatus() === 404);
+});
+
+test('published YouTube experiment reports observed metric changes from existing snapshots without API calls', async () => {
+  const videoId = 'abcdefghijk';
+  const snapshots = [
+    { capturedAt: new Date('2026-12-17T12:00:00.000Z'), viewCount: 1500n, likeCount: 120n, commentCount: 15n },
+    { capturedAt: new Date('2026-12-16T12:00:00.000Z'), viewCount: 1000n, likeCount: 90n, commentCount: 10n },
+  ];
+  const { service } = fixture('OWNER', [{ platformId: videoId, title: 'Published experiment video', snapshots }]);
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'Test tutorial', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Existing evidence', evidenceStatus: 'public_market_sample', experimentPriority: 70,
+  });
+  await service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED', publishedUrl: 'https://www.youtube.com/watch?v=' + videoId,
+  });
+  const [item] = await service.list('user-1', 'workspace-1');
+  assert.equal(item.performance.status, 'AVAILABLE');
+  assert.equal(item.performance.videoTitle, 'Published experiment video');
+  assert.deepEqual(item.performance.change, { views: 500, likes: 30, comments: 5 });
+  assert.equal(item.performance.measurementBasis, 'OBSERVED_SNAPSHOT_DELTA');
+});
+
+test('published experiment with one metric snapshot reports totals but does not invent growth', async () => {
+  const videoId = 'lmnopqrstuv';
+  const { service } = fixture('OWNER', [{
+    platformId: videoId, title: 'One snapshot video',
+    snapshots: [{ capturedAt: new Date('2026-12-17T12:00:00.000Z'), viewCount: 500n, likeCount: null, commentCount: 8n }],
+  }]);
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'Test tutorial', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Existing evidence', evidenceStatus: 'public_market_sample', experimentPriority: 70,
+  });
+  await service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED', publishedUrl: 'https://youtu.be/' + videoId,
+  });
+  const [item] = await service.list('user-1', 'workspace-1');
+  assert.equal(item.performance.status, 'INSUFFICIENT_SNAPSHOTS');
+  assert.equal(item.performance.latest.views, 500);
+  assert.equal(item.performance.change, undefined);
+});
+
+test('non-YouTube published links are not matched to workspace YouTube videos', async () => {
+  const { service } = fixture('OWNER', [{ platformId: 'abcdefghijk', title: 'Unrelated', snapshots: [] }]);
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'Test tutorial', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Existing evidence', evidenceStatus: 'public_market_sample', experimentPriority: 70,
+  });
+  await service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED', publishedUrl: 'https://example.com/video/abcdefghijk',
+  });
+  const [item] = await service.list('user-1', 'workspace-1');
+  assert.equal(item.performance.status, 'NOT_YOUTUBE_LINK');
 });
