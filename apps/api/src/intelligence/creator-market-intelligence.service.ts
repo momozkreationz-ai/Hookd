@@ -14,9 +14,10 @@ const day = 86_400_000;
 const COMPETITOR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MARKET_TRENDS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const BENCHMARK_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const MARKET_TOPIC_STOP_WORDS = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','video']);
 const extractTopicTerms = (value: string, stop: Set<string>) => {
-  const words = value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\\s]/g, ' ').split(/\\s+/).filter(Boolean);
-  const valid = (word: string) => word.length >= 3 && !stop.has(word) && !/^\\d+$/.test(word);
+  const words = value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const valid = (word: string) => word.length >= 3 && !stop.has(word) && !/^\d+$/.test(word);
   const result = new Set<string>();
   for (let index = 0; index < words.length; index++) {
     const current = words[index];
@@ -273,8 +274,7 @@ export class CreatorMarketIntelligenceService {
         collectedVideos++;
         const target = published >= currentStart ? current : previous;
         const title = item.snippet?.title ?? '';
-        const stop = new Set(['the','and','for','with','that','this','from','your','you','are','how','what','why','when','into','about','can','will','make','using','use','its','their','they','them','our','out','all','new','best','top','video']);
-        const phrases = extractTopicTerms(title, stop);
+        const phrases = extractTopicTerms(title, MARKET_TOPIC_STOP_WORDS);
         for (const phrase of phrases) {
           const value = target.get(phrase) ?? { videos:new Set<string>(), views:0, examples:[], channels:new Set<string>() };
           value.videos.add(id); value.channels.add(channelId); value.views += stats.get(id) ?? 0;
@@ -296,7 +296,7 @@ export class CreatorMarketIntelligenceService {
       cacheVersion: 3, windowDays, comparisonWindow: `preceding ${windowDays} days`, cohortSize: channels.length,
       videosAnalyzed: collectedVideos, quotaUnits, collectedAt: new Date(now).toISOString(),
       coverage: channels.length > 1 ? 'multi_channel_public_sample' : 'single_channel_sample', topics,
-      methodology: 'Extracts individual keywords and adjacent two-word phrases from sampled public YouTube titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.'
+      methodology: 'Extracts individual keywords and adjacent two-word phrases from sampled public YouTube titles across the connected channel and up to five discovered comparable candidates. Compares equal-length publishing windows and reports channel breadth.',
       limitations: ['Search results are relevance-ranked and do not cover the full YouTube market.', 'Topic extraction uses adjacent lexical bigrams; synonyms and semantically related phrases may still be split.', 'A 50% increase with at least three current-window videos is an acceleration signal, not proof of demand.', 'Competitor public lifetime views are not historical view snapshots.'],
     };
     const record = await this.saveResearch(workspaceId, userId, 'MARKET_TRENDS', String(windowDays), payload, MARKET_TRENDS_CACHE_TTL_MS);
