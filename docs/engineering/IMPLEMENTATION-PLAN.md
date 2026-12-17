@@ -73,6 +73,9 @@ A phase is complete only when its documented acceptance criteria, automated test
 ### 19. Quota-efficient creator benchmarking
 Cache benchmark cohorts by workspace and reporting window for six hours. Return cache hits without repeating YouTube search/detail requests or charging another research usage unit. Limit benchmark cohorts to the connected channel plus up to five previously discovered comparable public channels. Surface benchmark coverage, sample sizes, freshness, public-metric limitations, and cache savings in Discover. Do not download or store video media.
 
+### 20. Phrase-aware YouTube topic and opportunity intelligence
+Extract adjacent two-word phrases as well as individual keywords from connected-channel and sampled public YouTube titles. Upgrade the market-trend cache payload version so stale unigram-only results are refreshed. Join channel topic evidence with cached public competitor and market-trend samples. Keep lifetime views/day proxies separate from observed snapshot velocity, omit unavailable score components rather than treating missing evidence as zero, and show score coverage and limitations. Expose phrase clusters, market trends, and evidence-qualified opportunities in Discover. Never claim search volume or demand from YouTube Data API title samples.
+
 ## Current product milestone
 
-Phases 16, 17, and 18 are merged. Phase 19 is the active development milestone: reduce repeated benchmark API quota use and make the benchmarking experience directly accessible in the YouTube-first Discover workflow. Hosting, deployment, trials, and billing activation remain out of scope.
+Phases 16 through 19 are merged. Phase 20 is the active development milestone: improve YouTube topic discovery and content-opportunity evidence without introducing new paid services, media storage, or hosting work. Hosting, deployment, trials, and billing activation remain out of scope.
