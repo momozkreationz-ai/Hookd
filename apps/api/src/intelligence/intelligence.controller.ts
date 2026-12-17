@@ -65,6 +65,16 @@ export class IntelligenceController {
     return this.experiments.update(user.sub, workspaceId, experimentId, dto);
   }
 
+
+  @Get('discovery/public-opportunities')
+  publicOpportunities(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('query') query?: string,
+  ) {
+    return this.discovery.publicOpportunities(user.sub, workspaceId, query ?? '');
+  }
+
   @Post('discovery/ideas')
   discoverIdeas(
     @CurrentUser() user: AuthenticatedUser,
