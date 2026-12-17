@@ -34,6 +34,10 @@ test('Phase 33 derives public format and topic patterns from cache without provi
   assert.equal(result.formatPatterns.find(row => row.format === 'STANDARD_VIDEO_OVER_60_SECONDS').comparisonStatus, 'INSUFFICIENT_SAMPLE');
   assert.equal(result.topicPatterns[0].topic, 'video editing');
   assert.equal(result.suggestedExperiments.length, 1);
+  assert.equal(result.suggestedExperiments[0].evidenceStatus, 'PUBLIC_CACHE_HYPOTHESIS');
+  assert.equal(result.suggestedExperiments[0].pillar, 'video editing');
+  assert.match(result.suggestedExperiments[0].workingTitle, /video editing/);
+  assert.equal(result.suggestedExperiments[0].experimentPriority, 50);
   assert.equal(providerCalls, 0);
   assert.equal(usageWrites, 0);
 });

@@ -535,13 +535,29 @@ export class CreatorDiscoveryService {
       publishingChange: item.publishingChange ?? null, trendStatus: item.status ?? 'observed',
       interpretation: 'Observed topic frequency in the bounded public research sample; not a measure of audience demand.',
     }));
-    const recommendations = formats.filter(item => item.sampledVideos >= 3).slice(0, 3).map(item => ({
-      experiment: item.format === 'SHORT_FORM_60_SECONDS_OR_LESS'
+    const recommendations = formats.filter(item => item.sampledVideos >= 3).slice(0, 3).map(item => {
+      const formatLabel = item.format === 'SHORT_FORM_60_SECONDS_OR_LESS'
+        ? 'Short-form video (60 seconds or less)'
+        : item.format === 'STANDARD_VIDEO_OVER_60_SECONDS'
+          ? 'Standard video (over 60 seconds)' : 'Video with unknown duration';
+      const topic = topicPatterns[0]?.topic ?? null;
+      const experiment = item.format === 'SHORT_FORM_60_SECONDS_OR_LESS'
         ? 'Test a concise version of one proven topic, then compare its results with your own channel baseline.'
-        : 'Test a deeper, structured treatment of one proven topic and compare it with your own channel baseline.',
-      evidence: item.sampledVideos + ' sampled videos across ' + item.sampledChannels + ' sampled channels.',
-      guardrail: 'This is a test hypothesis from public examples, not evidence that the format causes growth.',
-    }));
+        : 'Test a deeper, structured treatment of one proven topic and compare it with your own channel baseline.';
+      const evidence = item.sampledVideos + ' sampled videos across ' + item.sampledChannels + ' sampled channels.'
+        + (topic ? ' Related observed topic: ' + topic + '.' : '');
+      return {
+        experiment,
+        workingTitle: topic ? 'Test ' + formatLabel.toLowerCase() + ' for ' + topic : 'Test ' + formatLabel.toLowerCase() + ' with a proven topic',
+        pillar: topic ?? 'Competitor publishing strategy',
+        format: formatLabel,
+        rationale: experiment + ' Evidence: ' + evidence + ' Compare the published result with your own channel baseline; this public sample does not establish causality.',
+        evidenceStatus: 'PUBLIC_CACHE_HYPOTHESIS',
+        experimentPriority: 50,
+        evidence,
+        guardrail: 'This is a test hypothesis from public examples, not evidence that the format causes growth. The 50/100 tracker priority is a neutral starting value, not a predicted performance score.',
+      };
+    });
     return {
       status: record ? (videos.length || topicPatterns.length ? 'AVAILABLE' : 'NO_MATCHING_PUBLIC_EXAMPLES') : 'NO_COMPATIBLE_CACHED_RESEARCH',
       query: cleanQuery, cacheOnly: true, connectedChannelRequired: false,
