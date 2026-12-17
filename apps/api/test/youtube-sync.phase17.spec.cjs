@@ -9,8 +9,9 @@ test('YouTube sync stops at the first known upload and writes snapshots only whe
   let playlistCalls = 0;
   let detailCalls = 0;
   const knownRows = [
-    { id: 'db-known-1', platformId: 'known-1', snapshots: [{ viewCount: 100n, likeCount: 10n, commentCount: 1n }] },
-    { id: 'db-known-2', platformId: 'known-2', snapshots: [{ viewCount: 200n, likeCount: 20n, commentCount: 2n }] },
+    { id: 'db-known-1', platformId: 'known-1', lastSyncedAt: new Date(Date.now() - 60 * 60 * 1000), snapshots: [{ viewCount: 100n, likeCount: 10n, commentCount: 1n }] },
+    { id: 'db-known-2', platformId: 'known-2', lastSyncedAt: new Date(Date.now() - 25 * 60 * 60 * 1000), snapshots: [{ viewCount: 200n, likeCount: 20n, commentCount: 2n }] },
+    { id: 'db-known-3', platformId: 'known-3', lastSyncedAt: new Date(Date.now() - 25 * 60 * 60 * 1000), snapshots: [{ viewCount: 300n, likeCount: 30n, commentCount: 3n }] },
   ];
   const prisma = {
     youTubeSyncRun: {
@@ -52,11 +53,11 @@ test('YouTube sync stops at the first known upload and writes snapshots only whe
     } },
     videos: { list: async args => {
       detailCalls += 1;
-      assert.deepEqual(args.id, ['new-1', 'known-1', 'known-2']);
+      assert.deepEqual(args.id, ['new-1', 'known-2', 'known-3']);
       return { data: { items: [
         { id: 'new-1', snippet: { title: 'New video', publishedAt: '2026-12-17T00:00:00Z' }, statistics: { viewCount: '10', likeCount: '1', commentCount: '0' } },
-        { id: 'known-1', snippet: { title: 'Known video', publishedAt: '2026-12-16T00:00:00Z' }, statistics: { viewCount: '100', likeCount: '10', commentCount: '1' } },
-        { id: 'known-2', snippet: { title: 'Updated video', publishedAt: '2026-12-15T00:00:00Z' }, statistics: { viewCount: '210', likeCount: '21', commentCount: '2' } },
+        { id: 'known-2', snippet: { title: 'Known unchanged video', publishedAt: '2026-12-16T00:00:00Z' }, statistics: { viewCount: '200', likeCount: '20', commentCount: '2' } },
+        { id: 'known-3', snippet: { title: 'Updated video', publishedAt: '2026-12-15T00:00:00Z' }, statistics: { viewCount: '310', likeCount: '31', commentCount: '3' } },
       ] } };
     } },
   });
@@ -67,10 +68,11 @@ test('YouTube sync stops at the first known upload and writes snapshots only whe
   assert.equal(result.newVideosDiscovered, 1);
   assert.equal(result.snapshotsCreated, 2);
   assert.equal(result.snapshotsSkipped, 1);
+  assert.equal(result.videosSkippedAsFresh, 1);
   assert.equal(result.quotaUnits, 3);
   assert.equal(videoUpserts.length, 3);
   assert.equal(snapshotWrites.length, 2);
-  assert.deepEqual(snapshotWrites.map(row => row.videoId).sort(), ['db-known-2', 'db-new-1']);
+  assert.deepEqual(snapshotWrites.map(row => row.videoId).sort(), ['db-known-3', 'db-new-1']);
   assert.equal(runUpdates.at(-1).data.status, 'SUCCEEDED');
   assert.equal(runUpdates.at(-1).data.quotaUnits, 3);
 });

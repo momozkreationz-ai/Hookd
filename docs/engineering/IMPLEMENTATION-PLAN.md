@@ -62,6 +62,10 @@ Reduce recurring YouTube API and database costs while improving research freshne
 ### 18. Robust channel-relative outlier intelligence
 Separate observed snapshot-to-snapshot view velocity from lifetime views/day proxies. Use a median baseline and median absolute deviation, require at least five videos with comparable observations, exclude snapshot intervals shorter than one hour, classify outlier strength and confidence, and surface evidence and limitations in the Discover experience. Do not claim causality or cross-channel comparisons from within-channel scores.
 
+
+### 19. Freshness-aware YouTube video refresh
+After the first bounded backfill, stop refreshing unchanged video records on every manual sync. Fetch new uploads immediately and refresh existing videos only when their last successful metadata/metric sync is at least 24 hours old. Report videos skipped as fresh separately from videos fetched and metric snapshots skipped.
+
 ## Phase exit requirements
 
 A phase is complete only when its documented acceptance criteria, automated tests, integration checks, security requirements, and relevant product behavior pass. A green unit-test workflow alone is not proof of production readiness. No phase is considered complete based on a plan or documentation alone.

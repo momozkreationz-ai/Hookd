@@ -28,7 +28,7 @@
 - Read up to 500 known video IDs and their latest metric snapshots from the workspace channel.
 - Walk the uploads playlist newest-first and stop at the first already-known video ID.
 - Discover up to 200 new uploads per run.
-- Refresh up to 50 recently known videos, reduced by the number of newly discovered videos so the total video-detail batch remains capped at 200.
+- Consider up to 50 recent known videos, reduced by the number of newly discovered videos so the total video-detail batch remains capped at 200. Refresh only those known videos whose last successful sync is at least 24 hours old; skip fresh records.
 - Count provider calls in the existing YouTube sync run and return new-video and snapshot counters.
 - Persist a video metric snapshot only when view, like, or comment values differ from the latest stored observation.
 - Persist a channel metric snapshot only when subscriber, view, video-count, or hidden-subscriber values change.
@@ -56,6 +56,6 @@ These are expected reductions, not guaranteed fixed savings. Provider responses,
 - Seed-channel competitor searches bypass the general query cache.
 - Old research records do not exceed the new cache TTL merely because their stored expiresAt was set to 30 days.
 - Channel sync stops playlist pagination at the first known video.
-- Sync still refreshes a bounded set of recent known videos when there are few or no new uploads.
+- Sync refreshes a bounded set of stale recent known videos when there are few or no new uploads; records refreshed within 24 hours are skipped.
 - Unchanged metric values do not create duplicate snapshots.
 - API typecheck, build, unit/integration tests, and all repository CI checks pass.
