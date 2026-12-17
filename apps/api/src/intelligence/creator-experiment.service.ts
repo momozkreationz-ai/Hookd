@@ -131,7 +131,10 @@ export class CreatorExperimentService {
   async insights(userId: string, workspaceId: string) {
     const items = await this.list(userId, workspaceId);
     const reviewed = items.filter(item => (item.metadata as any)?.status === 'REVIEWED');
-    const measured = reviewed.filter(item => item.performance?.status === 'AVAILABLE' && item.performance?.intervalHours > 0);
+    const measured = reviewed.filter(item => {
+      const performance: any = item.performance;
+      return performance?.status === 'AVAILABLE' && typeof performance.intervalHours === 'number' && performance.intervalHours > 0;
+    });
     const groups = new Map<string, any[]>();
     for (const item of measured) {
       const metadata = item.metadata as any;
@@ -141,12 +144,19 @@ export class CreatorExperimentService {
     const median = (values: number[]) => {
       const sorted = [...values].sort((a, b) => a - b);
       const middle = Math.floor(sorted.length / 2);
-      return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+      return sorted.length % 2 ? (sorted[middle] ?? 0) : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
     };
     const patterns = [...groups.entries()].map(([key, group]) => {
       const [pillar, format] = JSON.parse(key);
       const rates = (metric: 'views' | 'likes' | 'comments') => group
-        .map(item => item.performance.change[metric] === null ? null : item.performance.change[metric] / item.performance.intervalHours)
+        .map(item => {
+          const performance: any = item.performance;
+          const delta = performance?.change?.[metric];
+          const intervalHours = performance?.intervalHours;
+          return typeof delta === 'number' && typeof intervalHours === 'number' && intervalHours > 0
+            ? delta / intervalHours
+            : null;
+        })
         .filter((value): value is number => value !== null && Number.isFinite(value));
       const viewsPerHour = rates('views');
       const likesPerHour = rates('likes');
