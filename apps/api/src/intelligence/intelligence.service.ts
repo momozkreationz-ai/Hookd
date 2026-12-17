@@ -262,7 +262,7 @@ export class IntelligenceService {
           ? Number(clamp((Math.min(marketVideoCount, 10) / 10) * 15 + (Math.min(marketChannelCount, 5) / 5) * 10, 25).toFixed(1)) : null,
         observedPerformance: relativeObservedVelocity !== null && value.observedVelocities.length >= 2
           ? Number(clamp((relativeObservedVelocity / 3) * 25, 25).toFixed(1)) : null,
-        repeatCoverage: Number(clamp((value.count / 5) * 15, 15).toFixed(1)),
+        repeatCoverage: Number(clamp((value.count / 5) * 20, 20).toFixed(1)),
         competitionHeadroom: hasCurrentTrendResearch
           ? Number(clamp((1 - Math.min(1, marketChannelCount / Math.max(3, trendResult?.cohortSize ?? 1))) * 15, 15).toFixed(1)) : null,
         packagingEvidence: matchingPublicVideos.length
@@ -271,7 +271,7 @@ export class IntelligenceService {
       const availableScore = Object.values(scoreComponents).filter((score): score is number => score !== null);
       const opportunityScore = Number(availableScore.reduce((sum, score) => sum + score, 0).toFixed(1));
       const maximumAvailable = (scoreComponents.marketActivity === null ? 0 : 25) +
-        (scoreComponents.observedPerformance === null ? 0 : 25) + 15 +
+        (scoreComponents.observedPerformance === null ? 0 : 25) + 20 +
         (scoreComponents.competitionHeadroom === null ? 0 : 15) +
         (scoreComponents.packagingEvidence === null ? 0 : 15);
       const evidenceCoverage = Math.round(maximumAvailable);
@@ -323,7 +323,7 @@ export class IntelligenceService {
       scoring: { maximum: 100, components: [
         { key: 'marketActivity', weight: 25, description: 'Recent public video and distinct-channel coverage for the topic.' },
         { key: 'observedPerformance', weight: 25, description: 'Observed snapshot-to-snapshot performance relative to this channel median; requires at least two topic videos with comparable observations.' },
-        { key: 'repeatCoverage', weight: 15, description: 'Repeated topic coverage in the connected channel.' },
+        { key: 'repeatCoverage', weight: 20, description: 'Repeated topic coverage in the connected channel.' },
         { key: 'competitionHeadroom', weight: 15, description: 'A cautious sample-based competition context signal; low observed coverage is not proof of an open market.' },
         { key: 'packagingEvidence', weight: 15, description: 'Number and variety of matching public video title patterns.' },
       ], note: 'Scores are transparent prioritization heuristics, not probabilities. Unavailable components are omitted; evidence coverage shows the maximum points assessable from available data. Market activity is publishing coverage, not search volume or audience demand.' },
