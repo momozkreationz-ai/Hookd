@@ -462,4 +462,106 @@ export class CreatorDiscoveryService {
       ],
     };
   }
+
+  async competitorPublishingStrategy(userId: string, workspaceId: string, query = '') {
+    await this.assertWorkspace(userId, workspaceId);
+    await this.billing.assertFeature(userId, workspaceId, 'creatorIntelligence');
+
+    // Phase 33 reads the same bounded, unexpired public research cache as Phases 31–32.
+    // The cache retains only the top 30 videos ranked by views/day proxy, so cadence
+    // and market-wide prevalence are deliberately not inferred from this sample.
+    const records = await this.prisma.creatorResearchRecord.findMany({
+      where: { workspaceId, researchType: 'MARKET_TRENDS', expiresAt: { gt: new Date() } },
+      orderBy: { collectedAt: 'desc' }, take: 10,
+      select: { id: true, result: true, collectedAt: true, expiresAt: true },
+    });
+    const record = records.find(item => {
+      const payload = item.result as { cacheVersion?: number; topVideos?: unknown[] } | undefined;
+      return payload?.cacheVersion === 4 && Array.isArray(payload.topVideos);
+    });
+    const payload = record?.result as {
+      cacheVersion?: number; windowDays?: number; cohortSize?: number; sampledVideoCount?: number;
+      coverage?: string; collectedAt?: string;
+      topics?: Array<{ topic: string; currentVideoCount?: number; currentChannelCount?: number; publishingChange?: number | null; status?: string }>;
+      topVideos?: Array<{ videoId: string; channelId: string; channelTitle: string; title: string; publishedAt?: string; views: number; viewsPerDayProxy: number; engagementRate: number | null; durationSeconds: number | null }>;
+    } | undefined;
+    const normalize = (value: string) => value.toLowerCase().normalize('NFKD')
+      .replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+    const cleanQuery = query.trim().slice(0, 120);
+    const queryText = normalize(cleanQuery);
+    const topics = (payload?.topics ?? []).filter(item => item.topic &&
+      (!queryText || normalize(item.topic).includes(queryText) || queryText.includes(normalize(item.topic))));
+    const videos = (payload?.topVideos ?? []).filter(video => video.videoId && video.channelId &&
+      (!queryText || normalize(video.title).includes(queryText)));
+    const groups = new Map<string, typeof videos>();
+    for (const video of videos) {
+      const format = typeof video.durationSeconds !== 'number' ? 'UNKNOWN_DURATION'
+        : video.durationSeconds <= 60 ? 'SHORT_FORM_60_SECONDS_OR_LESS' : 'STANDARD_VIDEO_OVER_60_SECONDS';
+      const rows = groups.get(format) ?? [];
+      rows.push(video);
+      groups.set(format, rows);
+    }
+    const median = (values: number[]) => {
+      const sorted = values.filter(Number.isFinite).sort((a,b) => a-b);
+      if (!sorted.length) return null;
+      const middle = Math.floor(sorted.length / 2);
+      return Number((sorted.length % 2 ? sorted[middle] : ((sorted[middle - 1] + sorted[middle]) / 2)).toFixed(2));
+    };
+    const formats = [...groups.entries()].map(([format, rows]) => {
+      const velocity = rows.map(row => row.viewsPerDayProxy).filter(value => typeof value === 'number' && Number.isFinite(value));
+      const engagement = rows.map(row => row.engagementRate).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+      const channels = [...new Set(rows.map(row => row.channelId))];
+      return {
+        format, sampledVideos: rows.length, sampledChannels: channels.length,
+        medianViewsPerDayProxy: rows.length >= 3 ? median(velocity) : null,
+        medianPublicEngagementRate: engagement.length >= 3 ? median(engagement) : null,
+        exampleVideos: rows.slice(0, 5).map(row => ({
+          videoId: row.videoId, title: row.title, channelId: row.channelId,
+          channelTitle: row.channelTitle, publishedAt: row.publishedAt ?? null,
+          views: row.views, viewsPerDayProxy: row.viewsPerDayProxy,
+          engagementRate: row.engagementRate,
+        })),
+        comparisonStatus: rows.length >= 3 ? 'MINIMUM_SAMPLE_MET' : 'INSUFFICIENT_SAMPLE',
+      };
+    }).sort((a,b) => b.sampledVideos - a.sampledVideos);
+    const topicPatterns = topics.slice(0, 20).map(item => ({
+      topic: item.topic, sampledVideosInWindow: item.currentVideoCount ?? 0,
+      sampledChannels: item.currentChannelCount ?? 0,
+      publishingChange: item.publishingChange ?? null, trendStatus: item.status ?? 'observed',
+      interpretation: 'Observed topic frequency in the bounded public research sample; not a measure of audience demand.',
+    }));
+    const recommendations = formats.filter(item => item.sampledVideos >= 3).slice(0, 3).map(item => ({
+      experiment: item.format === 'SHORT_FORM_60_SECONDS_OR_LESS'
+        ? 'Test a concise version of one proven topic, then compare its results with your own channel baseline.'
+        : 'Test a deeper, structured treatment of one proven topic and compare it with your own channel baseline.',
+      evidence: item.sampledVideos + ' sampled videos across ' + item.sampledChannels + ' sampled channels.',
+      guardrail: 'This is a test hypothesis from public examples, not evidence that the format causes growth.',
+    }));
+    return {
+      status: record ? (videos.length || topicPatterns.length ? 'AVAILABLE' : 'NO_MATCHING_PUBLIC_EXAMPLES') : 'NO_COMPATIBLE_CACHED_RESEARCH',
+      query: cleanQuery, cacheOnly: true, connectedChannelRequired: false,
+      researchCoverage: {
+        collectedAt: record?.collectedAt.toISOString() ?? null,
+        windowDays: payload?.windowDays ?? null, cohortSize: payload?.cohortSize ?? 0,
+        sampledVideoCount: payload?.sampledVideoCount ?? 0,
+        returnedTopVideoSample: payload?.topVideos?.length ?? 0,
+        coverage: payload?.coverage ?? 'not_available',
+      },
+      formatPatterns: formats, topicPatterns, suggestedExperiments: recommendations,
+      methodology: 'Groups cached public video examples by duration and compares median age-adjusted lifetime views/day and public engagement only when at least three sampled videos are present in a group.',
+      limitations: [
+        'The cached video list contains at most 30 examples ranked by views/day proxy, not a random or complete upload sample.',
+        'Publishing cadence, upload consistency, market share and channel growth rates cannot be inferred from this performance-ranked sample.',
+        'Duration is used only as a transparent format proxy: 60 seconds or less versus longer videos. It does not identify every YouTube format.',
+        'Views/day is lifetime views divided by video age, not live velocity. Public engagement is likes plus comments divided by views when available.',
+        'Format and topic comparisons are descriptive and may be affected by channel size, age, promotion, audience and topic differences.',
+        'No audience demand, private impressions, click-through rate, retention, revenue, causality or growth forecast is inferred.',
+        'This endpoint reads only unexpired cached market research and makes no YouTube API requests or quota-consuming research jobs.',
+      ],
+      nextStep: recommendations.length
+        ? 'Choose one evidence-backed format/topic combination, record it as a content experiment, and compare the result against your own channel baseline.'
+        : 'Collect or refresh public competitor and market-trend research, then revisit this report. No channel connection is required.',
+    };
+  }
+
 }
