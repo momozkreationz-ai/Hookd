@@ -132,7 +132,7 @@ export class CreatorExperimentService {
       throw new BadRequestException('Outcome notes can only be recorded after publication');
     }
     if (input.publishedUrl !== undefined) {
-      if (!['PLANNED', 'PUBLISHED'].includes(currentStatus) || !['PUBLISHED', 'PUBLISHED'].includes(nextStatus)) {
+      if (!['PLANNED', 'PUBLISHED'].includes(currentStatus) || nextStatus !== 'PUBLISHED') {
         throw new BadRequestException('Published links can only be set before or while marking an experiment published');
       }
       const publishedUrl = input.publishedUrl.trim();
