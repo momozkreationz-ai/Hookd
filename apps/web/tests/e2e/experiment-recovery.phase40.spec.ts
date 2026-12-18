@@ -84,7 +84,7 @@ test("experiment conflict recovery preserves notes, retries both reads and never
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Discover" }).click();
+  await page.getByRole("button", { name: /^⌕ Discover$/ }).click();
   await page.locator(".feature-card").filter({ hasText: "Idea-to-niche discovery" })
     .getByRole("button", { name: /Run research/ }).click();
   const note = page.getByPlaceholder("What happened? What did you learn?");
