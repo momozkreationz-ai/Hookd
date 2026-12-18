@@ -125,6 +125,7 @@ export default function App() {
   }
 
   async function signOut() {
+    activeRequestScope.current = '';
     await chrome.storage.session.clear();
     setSession(null); setWorkspaceId(''); setPlatforms([]); setCreatorMedia([]); setBusy(false);
     setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null);
@@ -201,7 +202,7 @@ export default function App() {
           <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
         </div>
         <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Workspace
-          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); setBusy(false); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); }} style={inputStyle}>
+          <select value={workspaceId} onChange={e => { activeRequestScope.current = `${session.accessToken}:${e.target.value}`; setWorkspaceId(e.target.value); setBusy(false); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); }} style={inputStyle}>
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
