@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type Workspace = { id: string; name: string; role: string };
 type Session = { accessToken: string; user: { email: string; displayName?: string | null }; workspaces: Workspace[] };
@@ -40,6 +40,8 @@ export default function App() {
   const [mfaRecoveryCode, setMfaRecoveryCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Sign in to Hookd to access YouTube creator intelligence, niche discovery and channel insights. Video uploads are not part of this release.');
+  const activeRequestScope = useRef('');
+  activeRequestScope.current = `${session?.accessToken || ''}:${workspaceId}`;
 
   useEffect(() => {
     void chrome.storage.session.get(['hookdSession', 'hookdWorkspaceId']).then(saved => {
@@ -123,14 +125,16 @@ export default function App() {
   }
 
   async function signOut() {
+    activeRequestScope.current = '';
     await chrome.storage.session.clear();
-    setSession(null); setWorkspaceId(''); setPlatforms([]); setCreatorMedia([]);
+    setSession(null); setWorkspaceId(''); setPlatforms([]); setCreatorMedia([]); setBusy(false);
     setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null);
     setMessage('Signed out. Your extension session token was cleared.');
   }
 
   async function runCreatorDiscovery() {
     if (!session || !workspaceId || creatorIdea.trim().length < 8 || busy) return;
+    const requestScope = `${session.accessToken}:${workspaceId}`;
     setBusy(true);
     setCreatorStrategy(null);
     try {
@@ -144,24 +148,34 @@ export default function App() {
           goals: creatorGoals.trim() || 'Build a sustainable creator channel',
         }),
       });
+      if (activeRequestScope.current !== requestScope) return;
       setCreatorStrategy(result.creatorStrategy ?? null);
       setCreatorAdvanced(result.advancedIntelligence ?? null);
       setMessage('Creator strategy generated from your brief and any available workspace evidence.');
     } catch (error) {
+      if (activeRequestScope.current !== requestScope) return;
       setMessage(error instanceof Error ? error.message : 'Creator research could not be completed.');
-    } finally { setBusy(false); }
+    } finally {
+      if (activeRequestScope.current === requestScope) setBusy(false);
+    }
   }
 
   async function searchPublicOpportunities() {
     if (!session || !workspaceId || busy) return;
+    const requestScope = `${session.accessToken}:${workspaceId}`;
     setBusy(true); setPublicResearch(null);
     try {
       const query = publicQuery.trim().slice(0, 120);
       const result = await request<any>(`/intelligence/workspaces/${workspaceId}/discovery/public-opportunities${query ? `?query=${encodeURIComponent(query)}` : ''}`, session.accessToken);
+      if (activeRequestScope.current !== requestScope) return;
       setPublicResearch(result);
       setMessage(result.status === 'NO_CACHED_PUBLIC_RESEARCH' ? 'No cached public research is available yet. Start competitor research in the Hookd dashboard.' : result.status === 'NO_MATCHING_PUBLIC_TOPICS' ? 'No cached public topics matched that search.' : 'Loaded cached public YouTube opportunities.');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Public opportunity research could not be loaded.'); }
-    finally { setBusy(false); }
+    } catch (error) {
+      if (activeRequestScope.current !== requestScope) return;
+      setMessage(error instanceof Error ? error.message : 'Public opportunity research could not be loaded.');
+    } finally {
+      if (activeRequestScope.current === requestScope) setBusy(false);
+    }
   }
 
   const buttonStyle = { width: '100%', marginTop: 12, padding: 11, border: 0, borderRadius: 8, background: '#2878e8', color: 'white', fontWeight: 700, cursor: 'pointer' as const };
@@ -188,7 +202,7 @@ export default function App() {
           <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
         </div>
         <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Workspace
-          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); }} style={inputStyle}>
+          <select value={workspaceId} onChange={e => { activeRequestScope.current = `${session.accessToken}:${e.target.value}`; setWorkspaceId(e.target.value); setBusy(false); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); }} style={inputStyle}>
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
