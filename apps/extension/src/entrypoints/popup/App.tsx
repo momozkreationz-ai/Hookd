@@ -45,11 +45,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Sign in to Hookd to access YouTube creator intelligence, niche discovery and channel insights. Video uploads are not part of this release.');
   const activeRequestScope = useRef('');
+  const sessionLifecycle = useRef(0);
   activeRequestScope.current = `${session?.accessToken || ''}:${workspaceId}`;
 
   async function handleProtectedRequestError(error: unknown, requestScope: string) {
     if (activeRequestScope.current !== requestScope) return;
     if ((error as { status?: number })?.status === 401) {
+      sessionLifecycle.current += 1;
       activeRequestScope.current = '';
       await chrome.storage.session.clear();
       setSession(null);
@@ -67,15 +69,26 @@ export default function App() {
   }
 
   useEffect(() => {
+    let active = true;
+    const restoreGeneration = sessionLifecycle.current;
     void chrome.storage.session.get(['hookdSession', 'hookdWorkspaceId']).then(saved => {
+      if (!active || sessionLifecycle.current !== restoreGeneration) return;
       const restored = saved.hookdSession as Session | undefined;
-      if (restored?.accessToken) {
+      if (restored?.accessToken && restored.workspaces?.length) {
         setSession(restored);
-        const id = String(saved.hookdWorkspaceId || restored.workspaces[0]?.id || '');
+        const savedWorkspaceId = String(saved.hookdWorkspaceId || '');
+        const id = restored.workspaces.some(workspace => workspace.id === savedWorkspaceId)
+          ? savedWorkspaceId
+          : restored.workspaces[0].id;
         setWorkspaceId(id);
         setMessage('Session restored for this browser session.');
       }
+    }).catch(() => {
+      if (active && sessionLifecycle.current === restoreGeneration) {
+        setMessage('Could not restore the saved browser session. Sign in to continue.');
+      }
     });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -108,6 +121,7 @@ export default function App() {
 
   async function signIn(event: React.FormEvent) {
     event.preventDefault();
+    sessionLifecycle.current += 1;
     setBusy(true);
     try {
       const payload = await request<any>('/auth/login', '', {
@@ -135,6 +149,7 @@ export default function App() {
 
   async function verifyMfa(event: React.FormEvent) {
     event.preventDefault();
+    sessionLifecycle.current += 1;
     setBusy(true);
     try {
       const payload = mfaChallengeToken
@@ -149,6 +164,7 @@ export default function App() {
   }
 
   async function signOut() {
+    sessionLifecycle.current += 1;
     activeRequestScope.current = '';
     await chrome.storage.session.clear();
     setSession(null); setWorkspaceId(''); setPlatforms([]); setCreatorMedia([]); setBusy(false);
