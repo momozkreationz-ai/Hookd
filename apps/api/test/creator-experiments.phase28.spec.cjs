@@ -10,7 +10,7 @@ function fixture(role = 'OWNER', videos = []) {
     youTubeVideo: { findMany: async () => videos },
     savedWorkspaceItem: {
       findMany: async () => records,
-      create: async ({ data }) => { const item = { id: `experiment-${++nextId}`, ...data }; records.unshift(item); return item; },
+      create: async ({ data }) => { const item = { id: `experiment-${++nextId}`, updatedAt: new Date('2026-12-18T00:00:00.000Z'), ...data }; records.unshift(item); return item; },
       findFirst: async ({ where }) => records.find(item => item.id === where.id && item.workspaceId === where.workspaceId && item.itemType === 'IDEA') || null,
       update: async ({ where, data }) => { const item = records.find(row => row.id === where.id); Object.assign(item, data); return item; },
     },
@@ -111,6 +111,19 @@ test('API rejects malformed HTTPS links and prevents changing evidence after rev
   await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
     publishedUrl: 'https://youtu.be/lmnopqrstuv',
   }), error => error.getStatus() === 400);
+});
+
+
+test('API rejects stale experiment edits instead of overwriting newer workspace changes', async () => {
+  const { service } = fixture();
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'A valid test title', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Evidence note', evidenceStatus: 'profile_hypothesis_only', experimentPriority: 20,
+  });
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED',
+    expectedUpdatedAt: '2026-12-17T00:00:00.000Z',
+  }), error => error.getStatus() === 409);
 });
 
 test('published YouTube experiment reports observed metric changes from existing snapshots without API calls', async () => {
