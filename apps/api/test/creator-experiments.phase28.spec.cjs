@@ -10,12 +10,17 @@ function fixture(role = 'OWNER', videos = []) {
     youTubeVideo: { findMany: async () => videos },
     savedWorkspaceItem: {
       findMany: async () => records,
-      create: async ({ data }) => { const item = { id: `experiment-${++nextId}`, ...data }; records.unshift(item); return item; },
+      create: async ({ data }) => { const item = { id: `experiment-${++nextId}`, updatedAt: new Date('2026-12-18T00:00:00.000Z'), ...data }; records.unshift(item); return item; },
       findFirst: async ({ where }) => records.find(item => item.id === where.id && item.workspaceId === where.workspaceId && item.itemType === 'IDEA') || null,
-      update: async ({ where, data }) => { const item = records.find(row => row.id === where.id); Object.assign(item, data); return item; },
+      updateMany: async ({ where, data }) => {
+        const item = records.find(row => row.id === where.id && row.workspaceId === where.workspaceId && row.itemType === where.itemType && row.updatedAt.getTime() === where.updatedAt.getTime());
+        if (!item) return { count: 0 };
+        Object.assign(item, data, { updatedAt: new Date('2026-12-18T00:01:00.000Z') });
+        return { count: 1 };
+      },
     },
   };
-  return { service: new CreatorExperimentService(prisma), records };
+  return { service: new CreatorExperimentService(prisma), records, prisma };
 }
 
 test('creator experiment is stored in existing workspace idea records without a schema migration', async () => {
@@ -111,6 +116,32 @@ test('API rejects malformed HTTPS links and prevents changing evidence after rev
   await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
     publishedUrl: 'https://youtu.be/lmnopqrstuv',
   }), error => error.getStatus() === 400);
+});
+
+
+test('API rejects stale experiment edits instead of overwriting newer workspace changes', async () => {
+  const { service } = fixture();
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'A valid test title', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Evidence note', evidenceStatus: 'profile_hypothesis_only', experimentPriority: 20,
+  });
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED',
+    expectedUpdatedAt: '2026-12-17T00:00:00.000Z',
+  }), error => error.getStatus() === 409);
+});
+
+
+test('API rejects an atomic update conflict when another save wins the race', async () => {
+  const { service, prisma } = fixture();
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'A valid test title', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Evidence note', evidenceStatus: 'profile_hypothesis_only', experimentPriority: 20,
+  });
+  prisma.savedWorkspaceItem.updateMany = async () => ({ count: 0 });
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED',
+  }), error => error.getStatus() === 409);
 });
 
 test('published YouTube experiment reports observed metric changes from existing snapshots without API calls', async () => {

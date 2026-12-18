@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 const KIND = 'CREATOR_CONTENT_EXPERIMENT';
@@ -109,13 +109,16 @@ export class CreatorExperimentService {
 
   async update(userId: string, workspaceId: string, itemId: string, input: {
     status?: 'PLANNED' | 'PUBLISHED' | 'REVIEWED' | 'CANCELLED';
-    outcomeNote?: string; publishedUrl?: string;
+    outcomeNote?: string; publishedUrl?: string; expectedUpdatedAt?: string;
   }) {
     await this.membership(userId, workspaceId);
     const item = await this.prisma.savedWorkspaceItem.findFirst({
       where: { id: itemId, workspaceId, itemType: 'IDEA' },
     });
     if (!item || (item.metadata as any)?.kind !== KIND) throw new NotFoundException('Content experiment not found');
+    if (input.expectedUpdatedAt && new Date(input.expectedUpdatedAt).getTime() !== item.updatedAt.getTime()) {
+      throw new ConflictException('This experiment changed since it was loaded. Refresh the tracker and try again.');
+    }
     const metadata = { ...(item.metadata as any) };
     const currentStatus = metadata.status ?? 'PLANNED';
     const nextStatus = input.status ?? currentStatus;
@@ -149,10 +152,18 @@ export class CreatorExperimentService {
     if (input.status) metadata.status = input.status;
     if (input.outcomeNote !== undefined) metadata.outcomeNote = input.outcomeNote.trim().slice(0, 2000);
     metadata.updatedAt = new Date().toISOString();
-    return this.prisma.savedWorkspaceItem.update({
-      where: { id: itemId },
+    const updated = await this.prisma.savedWorkspaceItem.updateMany({
+      where: { id: itemId, workspaceId, itemType: 'IDEA', updatedAt: item.updatedAt },
       data: { metadata, ...(input.outcomeNote !== undefined ? { notes: input.outcomeNote.trim().slice(0, 2000) } : {}) } as any,
     });
+    if (updated.count !== 1) {
+      throw new ConflictException('This experiment changed while you were saving. Refresh the tracker and try again.');
+    }
+    const saved = await this.prisma.savedWorkspaceItem.findFirst({
+      where: { id: itemId, workspaceId, itemType: 'IDEA' },
+    });
+    if (!saved || (saved.metadata as any)?.kind !== KIND) throw new NotFoundException('Content experiment not found');
+    return saved;
   }
 
   async insights(userId: string, workspaceId: string) {
