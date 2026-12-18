@@ -38,8 +38,9 @@ export class CreatorExperimentService {
   async list(userId: string, workspaceId: string) {
     await this.membership(userId, workspaceId, false);
     const items = (await this.prisma.savedWorkspaceItem.findMany({
-      where: { workspaceId, itemType: 'IDEA' }, orderBy: { createdAt: 'desc' }, take: 100,
-    })).filter(item => (item.metadata as any)?.kind === KIND);
+      where: { workspaceId, itemType: 'IDEA', metadata: { path: ['kind'], equals: KIND } },
+      orderBy: { createdAt: 'desc' }, take: 100,
+    }));
     const videoIds = [...new Set(items.map(item => this.youtubeVideoId((item.metadata as any)?.publishedUrl)).filter((id): id is string => Boolean(id)))];
     const videos = videoIds.length ? await this.prisma.youTubeVideo.findMany({
       where: { platformId: { in: videoIds }, privacyStatus: { in: ['public', 'unlisted'] }, channel: { workspaceId } },

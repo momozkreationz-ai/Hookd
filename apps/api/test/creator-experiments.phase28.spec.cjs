@@ -5,12 +5,20 @@ const { CreatorExperimentService } = require('../dist/intelligence/creator-exper
 function fixture(role = 'OWNER', videos = []) {
   const records = [];
   let nextId = 0;
+  const listQueries = [];
   const prisma = {
     workspaceMembership: { findUnique: async () => ({ role, workspace: { status: 'ACTIVE' } }) },
     youTubeVideo: { findMany: async () => videos },
     savedWorkspaceItem: {
-      findMany: async () => records,
-      create: async ({ data }) => { const item = { id: `experiment-${++nextId}`, updatedAt: new Date('2026-12-18T00:00:00.000Z'), ...data }; records.unshift(item); return item; },
+      findMany: async args => {
+        listQueries.push(args);
+        let matching = records.filter(item => item.workspaceId === args.where.workspaceId && item.itemType === args.where.itemType);
+        if (args.where.metadata?.path?.[0] === 'kind') {
+          matching = matching.filter(item => item.metadata?.[args.where.metadata.path[0]] === args.where.metadata.equals);
+        }
+        return matching.sort((a, b) => (b.createdAt?.getTime?.() ?? 0) - (a.createdAt?.getTime?.() ?? 0)).slice(0, args.take);
+      },
+      create: async ({ data }) => { const item = { id: `experiment-${++nextId}`, createdAt: new Date('2026-12-18T00:00:00.000Z'), updatedAt: new Date('2026-12-18T00:00:00.000Z'), ...data }; records.unshift(item); return item; },
       findFirst: async ({ where }) => records.find(item => item.id === where.id && item.workspaceId === where.workspaceId && item.itemType === 'IDEA') || null,
       updateMany: async ({ where, data }) => {
         const item = records.find(row => row.id === where.id && row.workspaceId === where.workspaceId && row.itemType === where.itemType && row.updatedAt.getTime() === where.updatedAt.getTime());
@@ -20,8 +28,32 @@ function fixture(role = 'OWNER', videos = []) {
       },
     },
   };
-  return { service: new CreatorExperimentService(prisma), records, prisma };
+  return { service: new CreatorExperimentService(prisma), records, prisma, listQueries };
 }
+
+
+test('experiment listing filters by experiment kind before applying the 100-record limit', async () => {
+  const { service, records, listQueries } = fixture();
+  const experiment = await service.create('user-1', 'workspace-1', {
+    workingTitle: 'Older creator experiment', pillar: 'Education', format: 'Tutorial',
+    rationale: 'This experiment must remain visible.', evidenceStatus: 'profile_hypothesis_only', experimentPriority: 40,
+  });
+  for (let index = 0; index < 120; index++) {
+    records.push({
+      id: `saved-idea-${index}`, workspaceId: 'workspace-1', createdByUserId: 'user-1',
+      itemType: 'IDEA', title: `Ordinary saved idea ${index}`, notes: null,
+      createdAt: new Date(Date.UTC(2026, 11, 19, 0, index)),
+      updatedAt: new Date(Date.UTC(2026, 11, 19, 0, index)),
+      metadata: { kind: 'SAVED_IDEA' },
+    });
+  }
+
+  const listed = await service.list('user-1', 'workspace-1');
+
+  assert.deepEqual(listed.map(item => item.id), [experiment.id]);
+  assert.deepEqual(listQueries.at(-1).where.metadata, { path: ['kind'], equals: 'CREATOR_CONTENT_EXPERIMENT' });
+  assert.equal(listQueries.at(-1).take, 100);
+});
 
 test('creator experiment is stored in existing workspace idea records without a schema migration', async () => {
   const { service, records } = fixture();
