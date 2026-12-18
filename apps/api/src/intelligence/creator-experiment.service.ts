@@ -152,10 +152,18 @@ export class CreatorExperimentService {
     if (input.status) metadata.status = input.status;
     if (input.outcomeNote !== undefined) metadata.outcomeNote = input.outcomeNote.trim().slice(0, 2000);
     metadata.updatedAt = new Date().toISOString();
-    return this.prisma.savedWorkspaceItem.update({
-      where: { id: itemId },
+    const updated = await this.prisma.savedWorkspaceItem.updateMany({
+      where: { id: itemId, workspaceId, itemType: 'IDEA', updatedAt: item.updatedAt },
       data: { metadata, ...(input.outcomeNote !== undefined ? { notes: input.outcomeNote.trim().slice(0, 2000) } : {}) } as any,
     });
+    if (updated.count !== 1) {
+      throw new ConflictException('This experiment changed while you were saving. Refresh the tracker and try again.');
+    }
+    const saved = await this.prisma.savedWorkspaceItem.findFirst({
+      where: { id: itemId, workspaceId, itemType: 'IDEA' },
+    });
+    if (!saved || (saved.metadata as any)?.kind !== KIND) throw new NotFoundException('Content experiment not found');
+    return saved;
   }
 
   async insights(userId: string, workspaceId: string) {
