@@ -148,3 +148,6 @@ Preserve HTTP status information for extension API errors. When a protected requ
 
 ### 44. Workspace-safe asynchronous extension research
 Prevent delayed creator-strategy and public-opportunity responses from a previous workspace or signed-in session from appearing after the user switches workspaces or signs out. Scope each request to the active session token and workspace, ignore stale success and error responses, and release the loading state when the active workspace changes. Preserve existing API contracts and cached-research behavior. No new provider requests, schema migrations, paid services, hosting, deployment, trials, billing activation, or workflow triggers.
+
+### 46. Race-safe Chrome extension session restoration
+Guard the asynchronous browser-session storage read so a delayed restore cannot overwrite a newer sign-in or resurrect a session after sign-out or expired-session recovery. Validate that restored sessions contain workspaces and that the saved workspace belongs to the restored session, otherwise fall back to the first available workspace. Keep sign-in available if storage restoration fails. No API authentication contract or token-lifetime changes, provider requests, research jobs, quota use, schema migrations, media storage, paid services, hosting, deployment, trials, billing activation, or workflow triggers.
