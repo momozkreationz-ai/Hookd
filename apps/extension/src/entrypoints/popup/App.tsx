@@ -31,6 +31,8 @@ export default function App() {
   const [creatorGoals, setCreatorGoals] = useState('');
   const [creatorStrategy, setCreatorStrategy] = useState<any>(null);
   const [creatorAdvanced, setCreatorAdvanced] = useState<any>(null);
+  const [publicQuery, setPublicQuery] = useState('');
+  const [publicResearch, setPublicResearch] = useState<any>(null);
   const [mfaChallengeToken, setMfaChallengeToken] = useState('');
   const [mfaSetupToken, setMfaSetupToken] = useState('');
   const [mfaSecret, setMfaSecret] = useState('');
@@ -123,7 +125,7 @@ export default function App() {
   async function signOut() {
     await chrome.storage.session.clear();
     setSession(null); setWorkspaceId(''); setPlatforms([]); setCreatorMedia([]);
-    setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null);
+    setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null);
     setMessage('Signed out. Your extension session token was cleared.');
   }
 
@@ -148,6 +150,18 @@ export default function App() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Creator research could not be completed.');
     } finally { setBusy(false); }
+  }
+
+  async function searchPublicOpportunities() {
+    if (!session || !workspaceId || busy) return;
+    setBusy(true); setPublicResearch(null);
+    try {
+      const query = publicQuery.trim().slice(0, 120);
+      const result = await request<any>(`/intelligence/workspaces/${workspaceId}/discovery/public-opportunities${query ? `?query=${encodeURIComponent(query)}` : ''}`, session.accessToken);
+      setPublicResearch(result);
+      setMessage(result.status === 'NO_CACHED_PUBLIC_RESEARCH' ? 'No cached public research is available yet. Start competitor research in the Hookd dashboard.' : result.status === 'NO_MATCHING_PUBLIC_TOPICS' ? 'No cached public topics matched that search.' : 'Loaded cached public YouTube opportunities.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Public opportunity research could not be loaded.'); }
+    finally { setBusy(false); }
   }
 
   const buttonStyle = { width: '100%', marginTop: 12, padding: 11, border: 0, borderRadius: 8, background: '#2878e8', color: 'white', fontWeight: 700, cursor: 'pointer' as const };
@@ -220,7 +234,24 @@ export default function App() {
           </>}
         </section>
         <section style={{ marginTop: 12, padding: 12, border: '1px solid #34445f', borderRadius: 9 }}>
-          <strong style={{ fontSize: 12 }}>YouTube-first intelligence</strong>
+          <section style={{ marginTop: 12, padding: 10, border: '1px solid #34445f', borderRadius: 8 }}>
+          <strong style={{ fontSize: 12 }}>Public opportunity explorer</strong>
+          <p style={{ color: '#a8b6cc', fontSize: 10, lineHeight: 1.45 }}>Explore public YouTube topics without connecting a channel. This reads existing workspace-cached research only; it does not trigger new YouTube requests.</p>
+          <input value={publicQuery} onChange={e => setPublicQuery(e.target.value.slice(0, 120))} maxLength={120} placeholder="Filter by topic or niche (optional)" style={inputStyle} />
+          <button disabled={busy} onClick={() => void searchPublicOpportunities()} style={buttonStyle}>{busy ? 'Researching…' : 'Explore public opportunities'}</button>
+          {publicResearch && <>
+            <p style={{ color: '#8dbdff', fontSize: 10 }}>Status: {String(publicResearch.status || 'UNKNOWN').replaceAll('_', ' ')} · {publicResearch.count ?? 0} topics · {publicResearch.researchCoverage?.sampledPublicVideos ?? 0} sampled videos</p>
+            {(publicResearch.opportunities || []).slice(0, 5).map((item: any) => <div key={item.topic} style={{ borderTop: '1px solid #26354c', paddingTop: 8, marginTop: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ fontSize: 11 }}>{item.topic}</b><b style={{ color: '#8dbdff', fontSize: 10 }}>{item.researchPriority}/100 priority</b></div>
+              <p style={{ color: '#91a4bf', fontSize: 10, margin: '4px 0' }}>Evidence coverage: {item.evidenceCoveragePercent}% · {item.marketActivity?.recentVideos ?? 0} recent videos · {item.marketActivity?.distinctChannels ?? 0} sampled channels</p>
+              {(item.publicCreators || []).slice(0, 2).map((creator: any) => <p key={creator.channelId} style={{ color: '#c6d3e8', fontSize: 10, margin: '3px 0' }}>Creator: {creator.title}</p>)}
+              {(item.publicVideoExamples || []).slice(0, 2).map((video: any) => <p key={video.videoId} style={{ color: '#91a4bf', fontSize: 10, margin: '3px 0' }}>Example: {video.title} · {video.channelTitle}</p>)}
+            </div>)}
+            <p style={{ color: '#91a4bf', fontSize: 10, lineHeight: 1.4 }}>{publicResearch.nextStep}</p>
+            <p style={{ color: '#71839c', fontSize: 9, lineHeight: 1.4 }}>Priority is a research heuristic, not search volume, audience demand, a growth forecast or proof of an underserved niche.</p>
+          </>}
+        </section>
+        <strong style={{ fontSize: 12 }}>YouTube-first intelligence</strong>
           <p style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5 }}>Hookd analyzes authorized YouTube channel data and public video information. It does not accept, upload, download or host video files. TikTok and Instagram support will follow after the YouTube release.</p>
         </section>
       <p role="status" style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
