@@ -117,6 +117,9 @@ Enforce the experiment lifecycle in the API, not only in the dashboard. Permit P
 Require dashboard mutations to include the record version they were based on. Reject stale edits with a clear conflict response rather than silently overwriting newer creator notes or lifecycle changes. Keep the version token optional for backwards compatibility with existing API clients, while validating it when supplied. Preserve workspace permissions, lifecycle rules, existing records, and snapshot evidence. No schema migrations, new YouTube requests or snapshots, paid providers, media storage, hosting, deployment, trials, or billing activation.
 
 
+### 40. Browser regression coverage for experiment recovery
+Add a mocked Playwright browser regression for stale creator-experiment saves. Prove that HTTP 409 conflict recovery exposes a retry action when both automatic workspace-scoped reads fail, retries records and insights, preserves unsaved notes, hides the action after successful refresh, and never repeats the rejected mutation. The test must work without a connected YouTube channel or live provider calls. No new workflow triggers, external services, schema migrations, hosting, deployment, trials, or billing activation.
+
 ### 39. Recoverable experiment refresh failures
 When a conflict response is received but refreshing the experiment tracker or insights fails, expose a dedicated retry action that reloads both resources without reloading the page. Preserve unsaved creator outcome notes, never repeat the rejected mutation, and provide clear success and failure feedback. Hide the retry action after a successful refresh. Reuse existing workspace-scoped endpoints and permissions; no schema migrations, new YouTube requests or snapshots, paid providers, media storage, hosting, deployment, trials, or billing activation.
 
