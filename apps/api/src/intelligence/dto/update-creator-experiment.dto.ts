@@ -1,6 +1,9 @@
-import { IsIn, IsOptional, IsString, MaxLength, Matches } from 'class-validator';
+import { IsDateString, IsIn, IsOptional, IsString, MaxLength, Matches } from 'class-validator';
 
 export class UpdateCreatorExperimentDto {
+  @IsOptional() @IsDateString()
+  expectedUpdatedAt?: string;
+
   @IsOptional() @IsIn(['PLANNED', 'PUBLISHED', 'REVIEWED', 'CANCELLED'])
   status?: 'PLANNED' | 'PUBLISHED' | 'REVIEWED' | 'CANCELLED';
 
