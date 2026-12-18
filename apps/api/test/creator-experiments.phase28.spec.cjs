@@ -20,7 +20,7 @@ function fixture(role = 'OWNER', videos = []) {
       },
     },
   };
-  return { service: new CreatorExperimentService(prisma), records };
+  return { service: new CreatorExperimentService(prisma), records, prisma };
 }
 
 test('creator experiment is stored in existing workspace idea records without a schema migration', async () => {
@@ -128,6 +128,19 @@ test('API rejects stale experiment edits instead of overwriting newer workspace 
   await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
     status: 'PUBLISHED',
     expectedUpdatedAt: '2026-12-17T00:00:00.000Z',
+  }), error => error.getStatus() === 409);
+});
+
+
+test('API rejects an atomic update conflict when another save wins the race', async () => {
+  const { service, prisma } = fixture();
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'A valid test title', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Evidence note', evidenceStatus: 'profile_hypothesis_only', experimentPriority: 20,
+  });
+  prisma.savedWorkspaceItem.updateMany = async () => ({ count: 0 });
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED',
   }), error => error.getStatus() === 409);
 });
 
