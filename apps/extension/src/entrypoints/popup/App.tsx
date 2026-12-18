@@ -12,7 +12,11 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
     headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}`, ...init.headers },
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.message || `Hookd API request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(payload.message || `Hookd API request failed (${response.status})`);
+    Object.assign(error, { status: response.status });
+    throw error;
+  }
   return payload as T;
 }
 
@@ -43,6 +47,25 @@ export default function App() {
   const activeRequestScope = useRef('');
   activeRequestScope.current = `${session?.accessToken || ''}:${workspaceId}`;
 
+  async function handleProtectedRequestError(error: unknown, requestScope: string) {
+    if (activeRequestScope.current !== requestScope) return;
+    if ((error as { status?: number })?.status === 401) {
+      activeRequestScope.current = '';
+      await chrome.storage.session.clear();
+      setSession(null);
+      setWorkspaceId('');
+      setPlatforms([]);
+      setCreatorMedia([]);
+      setCreatorStrategy(null);
+      setCreatorAdvanced(null);
+      setPublicResearch(null);
+      setBusy(false);
+      setMessage('Your Hookd session has expired. Sign in again to continue.');
+      return;
+    }
+    setMessage(error instanceof Error ? error.message : 'Hookd could not complete the request.');
+  }
+
   useEffect(() => {
     void chrome.storage.session.get(['hookdSession', 'hookdWorkspaceId']).then(saved => {
       const restored = saved.hookdSession as Session | undefined;
@@ -58,6 +81,7 @@ export default function App() {
   useEffect(() => {
     if (!session?.accessToken || !workspaceId) { setPlatforms([]); setCreatorMedia([]); return; }
     let active = true;
+    const requestScope = `${session.accessToken}:${workspaceId}`;
     void Promise.all([
       request<PlatformInfo[]>(`/platforms/workspaces/${workspaceId}`, session.accessToken),
       request<{ items: CreatorMedia[] }>(`/platforms/workspaces/${workspaceId}/media?limit=8`, session.accessToken),
@@ -66,7 +90,7 @@ export default function App() {
       setPlatforms(platformResult);
       setCreatorMedia(mediaResult.items || []);
     }).catch(error => {
-      if (active) setMessage(error instanceof Error ? error.message : 'Could not load connected platform data.');
+      if (active) void handleProtectedRequestError(error, requestScope);
     });
     return () => { active = false; };
   }, [session?.accessToken, workspaceId]);
@@ -153,8 +177,7 @@ export default function App() {
       setCreatorAdvanced(result.advancedIntelligence ?? null);
       setMessage('Creator strategy generated from your brief and any available workspace evidence.');
     } catch (error) {
-      if (activeRequestScope.current !== requestScope) return;
-      setMessage(error instanceof Error ? error.message : 'Creator research could not be completed.');
+      await handleProtectedRequestError(error, requestScope);
     } finally {
       if (activeRequestScope.current === requestScope) setBusy(false);
     }
@@ -171,8 +194,7 @@ export default function App() {
       setPublicResearch(result);
       setMessage(result.status === 'NO_CACHED_PUBLIC_RESEARCH' ? 'No cached public research is available yet. Start competitor research in the Hookd dashboard.' : result.status === 'NO_MATCHING_PUBLIC_TOPICS' ? 'No cached public topics matched that search.' : 'Loaded cached public YouTube opportunities.');
     } catch (error) {
-      if (activeRequestScope.current !== requestScope) return;
-      setMessage(error instanceof Error ? error.message : 'Public opportunity research could not be loaded.');
+      await handleProtectedRequestError(error, requestScope);
     } finally {
       if (activeRequestScope.current === requestScope) setBusy(false);
     }
