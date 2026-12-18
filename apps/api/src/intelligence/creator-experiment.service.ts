@@ -116,11 +116,38 @@ export class CreatorExperimentService {
       where: { id: itemId, workspaceId, itemType: 'IDEA' },
     });
     if (!item || (item.metadata as any)?.kind !== KIND) throw new NotFoundException('Content experiment not found');
-    if (input.publishedUrl && !/^https:\/\//i.test(input.publishedUrl)) throw new BadRequestException('Published links must use HTTPS');
     const metadata = { ...(item.metadata as any) };
+    const currentStatus = metadata.status ?? 'PLANNED';
+    const nextStatus = input.status ?? currentStatus;
+    const allowedTransitions: Record<string, string[]> = {
+      PLANNED: ['PLANNED', 'PUBLISHED', 'CANCELLED'],
+      PUBLISHED: ['PUBLISHED', 'REVIEWED', 'CANCELLED'],
+      REVIEWED: ['REVIEWED'],
+      CANCELLED: ['CANCELLED'],
+    };
+    if (!allowedTransitions[currentStatus]?.includes(nextStatus)) {
+      throw new BadRequestException(`Invalid experiment status transition: ${currentStatus} to ${nextStatus}`);
+    }
+    if (input.outcomeNote !== undefined && !['PUBLISHED', 'REVIEWED'].includes(nextStatus)) {
+      throw new BadRequestException('Outcome notes can only be recorded after publication');
+    }
+    if (input.publishedUrl !== undefined) {
+      if (!['PLANNED', 'PUBLISHED'].includes(currentStatus) || nextStatus !== 'PUBLISHED') {
+        throw new BadRequestException('Published links can only be set before or while marking an experiment published');
+      }
+      const publishedUrl = input.publishedUrl.trim();
+      if (publishedUrl) {
+        try {
+          const parsed = new URL(publishedUrl);
+          if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) throw new Error('Invalid URL');
+        } catch {
+          throw new BadRequestException('Published links must be valid HTTPS URLs');
+        }
+      }
+      metadata.publishedUrl = publishedUrl.slice(0, 1000) || null;
+    }
     if (input.status) metadata.status = input.status;
     if (input.outcomeNote !== undefined) metadata.outcomeNote = input.outcomeNote.trim().slice(0, 2000);
-    if (input.publishedUrl !== undefined) metadata.publishedUrl = input.publishedUrl.trim().slice(0, 1000);
     metadata.updatedAt = new Date().toISOString();
     return this.prisma.savedWorkspaceItem.update({
       where: { id: itemId },

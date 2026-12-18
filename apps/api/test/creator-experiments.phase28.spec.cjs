@@ -39,8 +39,11 @@ test('creator experiment records publication and a human-entered outcome note', 
     format: 'Tutorial', rationale: 'Test a specific beginner question.',
     evidenceStatus: 'profile_hypothesis_only', experimentPriority: 35,
   });
+  await service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED', publishedUrl: 'https://youtube.com/watch?v=example',
+  });
   const updated = await service.update('user-1', 'workspace-1', 'experiment-1', {
-    status: 'REVIEWED', publishedUrl: 'https://youtube.com/watch?v=example',
+    status: 'REVIEWED',
     outcomeNote: 'The tutorial was published; comments asked for a follow-up.',
   });
   assert.equal(updated.metadata.status, 'REVIEWED');
@@ -69,6 +72,45 @@ test('published links must use HTTPS and experiment updates are workspace-scoped
   await assert.rejects(() => service.update('user-1', 'workspace-other', 'experiment-1', {
     status: 'PUBLISHED',
   }), error => error.getStatus() === 404);
+});
+
+
+test('API rejects reviewing an unpublished experiment and preserves terminal lifecycle states', async () => {
+  const { service } = fixture();
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'A valid test title', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Evidence note', evidenceStatus: 'profile_hypothesis_only', experimentPriority: 20,
+  });
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'REVIEWED',
+  }), error => error.getStatus() === 400);
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    outcomeNote: 'Not published yet',
+  }), error => error.getStatus() === 400);
+  await service.update('user-1', 'workspace-1', 'experiment-1', { status: 'CANCELLED' });
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED',
+  }), error => error.getStatus() === 400);
+});
+
+test('API rejects malformed HTTPS links and prevents changing evidence after review', async () => {
+  const { service } = fixture();
+  await service.create('user-1', 'workspace-1', {
+    workingTitle: 'A valid test title', pillar: 'Education', format: 'Tutorial',
+    rationale: 'Evidence note', evidenceStatus: 'profile_hypothesis_only', experimentPriority: 20,
+  });
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED', publishedUrl: 'https://',
+  }), error => error.getStatus() === 400);
+  await service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'PUBLISHED', publishedUrl: 'https://youtu.be/abcdefghijk',
+  });
+  await service.update('user-1', 'workspace-1', 'experiment-1', {
+    status: 'REVIEWED', outcomeNote: 'Reviewed against the available evidence.',
+  });
+  await assert.rejects(() => service.update('user-1', 'workspace-1', 'experiment-1', {
+    publishedUrl: 'https://youtu.be/lmnopqrstuv',
+  }), error => error.getStatus() === 400);
 });
 
 test('published YouTube experiment reports observed metric changes from existing snapshots without API calls', async () => {
@@ -140,7 +182,10 @@ test('experiment learning insights require three reviewed measured experiments i
       rationale: 'Test evidence', evidenceStatus: 'public_market_sample', experimentPriority: 70,
     });
     await service.update('user-1', 'workspace-1', `experiment-${index + 1}`, {
-      status: 'REVIEWED', publishedUrl: 'https://youtu.be/' + videoIds[index],
+      status: 'PUBLISHED', publishedUrl: 'https://youtu.be/' + videoIds[index],
+    });
+    await service.update('user-1', 'workspace-1', `experiment-${index + 1}`, {
+      status: 'REVIEWED',
       outcomeNote: index === 0 ? 'Audience requested part two' : '',
     });
 
