@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 const KIND = 'CREATOR_CONTENT_EXPERIMENT';
@@ -109,13 +109,16 @@ export class CreatorExperimentService {
 
   async update(userId: string, workspaceId: string, itemId: string, input: {
     status?: 'PLANNED' | 'PUBLISHED' | 'REVIEWED' | 'CANCELLED';
-    outcomeNote?: string; publishedUrl?: string;
+    outcomeNote?: string; publishedUrl?: string; expectedUpdatedAt?: string;
   }) {
     await this.membership(userId, workspaceId);
     const item = await this.prisma.savedWorkspaceItem.findFirst({
       where: { id: itemId, workspaceId, itemType: 'IDEA' },
     });
     if (!item || (item.metadata as any)?.kind !== KIND) throw new NotFoundException('Content experiment not found');
+    if (input.expectedUpdatedAt && new Date(input.expectedUpdatedAt).getTime() !== item.updatedAt.getTime()) {
+      throw new ConflictException('This experiment changed since it was loaded. Refresh the tracker and try again.');
+    }
     const metadata = { ...(item.metadata as any) };
     const currentStatus = metadata.status ?? 'PLANNED';
     const nextStatus = input.status ?? currentStatus;
