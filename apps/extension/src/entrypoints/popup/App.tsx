@@ -33,6 +33,8 @@ export default function App() {
   const [creatorAdvanced, setCreatorAdvanced] = useState<any>(null);
   const [publicQuery, setPublicQuery] = useState('');
   const [publicResearch, setPublicResearch] = useState<any>(null);
+  const [savedOpportunityTopics, setSavedOpportunityTopics] = useState<string[]>([]);
+  const [savingOpportunityTopic, setSavingOpportunityTopic] = useState('');
   const [mfaChallengeToken, setMfaChallengeToken] = useState('');
   const [mfaSetupToken, setMfaSetupToken] = useState('');
   const [mfaSecret, setMfaSecret] = useState('');
@@ -125,7 +127,7 @@ export default function App() {
   async function signOut() {
     await chrome.storage.session.clear();
     setSession(null); setWorkspaceId(''); setPlatforms([]); setCreatorMedia([]);
-    setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null);
+    setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); setSavedOpportunityTopics([]); setSavingOpportunityTopic('');
     setMessage('Signed out. Your extension session token was cleared.');
   }
 
@@ -164,6 +166,39 @@ export default function App() {
     finally { setBusy(false); }
   }
 
+  async function savePublicOpportunity(item: any) {
+    if (!session || !workspaceId || busy || savedOpportunityTopics.includes(item.topic)) return;
+    const topic = String(item.topic || '').trim().slice(0, 120);
+    if (topic.length < 2) return;
+    setBusy(true);
+    setSavingOpportunityTopic(topic);
+    try {
+      await request(`/intelligence/workspaces/${workspaceId}/experiments`, session.accessToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          workingTitle: `Test ${topic} content opportunity`.slice(0, 240),
+          pillar: topic,
+          format: 'Research-led topic test',
+          rationale: [
+            item.explanation || 'Saved from cached public YouTube opportunity research.',
+            `Evidence coverage: ${Number(item.evidenceCoveragePercent) || 0}%.`,
+            `Recent sampled videos: ${Number(item.marketActivity?.recentVideos) || 0}; sampled channels: ${Number(item.marketActivity?.distinctChannels) || 0}.`,
+            'Research priority is an evidence-coverage heuristic, not audience demand or a performance forecast.',
+          ].join(' ').slice(0, 1000),
+          evidenceStatus: 'CACHED_PUBLIC_RESEARCH',
+          experimentPriority: Math.max(0, Math.min(100, Math.round(Number(item.researchPriority) || 0))),
+        }),
+      });
+      setSavedOpportunityTopics(current => [...current, topic]);
+      setMessage(`“${topic}” was added to your workspace experiment tracker.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'The opportunity could not be saved as an experiment.');
+    } finally {
+      setBusy(false);
+      setSavingOpportunityTopic('');
+    }
+  }
+
   const buttonStyle = { width: '100%', marginTop: 12, padding: 11, border: 0, borderRadius: 8, background: '#2878e8', color: 'white', fontWeight: 700, cursor: 'pointer' as const };
   const inputStyle = { boxSizing: 'border-box' as const, width: '100%', padding: 9, marginTop: 6, borderRadius: 6, border: '1px solid #34445f', background: '#111d30', color: '#e8efff' };
   return (
@@ -188,7 +223,7 @@ export default function App() {
           <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
         </div>
         <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Workspace
-          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); }} style={inputStyle}>
+          <select value={workspaceId} onChange={e => { setWorkspaceId(e.target.value); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); setSavedOpportunityTopics([]); setSavingOpportunityTopic(''); }} style={inputStyle}>
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
@@ -244,6 +279,9 @@ export default function App() {
             {(publicResearch.opportunities || []).slice(0, 5).map((item: any) => <div key={item.topic} style={{ borderTop: '1px solid #26354c', paddingTop: 8, marginTop: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ fontSize: 11 }}>{item.topic}</b><b style={{ color: '#8dbdff', fontSize: 10 }}>{item.researchPriority}/100 priority</b></div>
               <p style={{ color: '#91a4bf', fontSize: 10, margin: '4px 0' }}>Evidence coverage: {item.evidenceCoveragePercent}% · {item.marketActivity?.recentVideos ?? 0} recent videos · {item.marketActivity?.distinctChannels ?? 0} sampled channels</p>
+              <button disabled={busy || savedOpportunityTopics.includes(item.topic) || session.workspaces.find(w => w.id === workspaceId)?.role === 'VIEWER'} onClick={() => void savePublicOpportunity(item)} style={{ ...buttonStyle, marginTop: 6, padding: 8, fontSize: 10, opacity: savedOpportunityTopics.includes(item.topic) ? 0.7 : 1 }}>
+                {session.workspaces.find(w => w.id === workspaceId)?.role === 'VIEWER' ? 'Editor access required' : savedOpportunityTopics.includes(item.topic) ? 'Saved to experiment tracker' : savingOpportunityTopic === item.topic ? 'Saving…' : 'Save as experiment'}
+              </button>
               {(item.publicCreators || []).slice(0, 2).map((creator: any) => <p key={creator.channelId} style={{ color: '#c6d3e8', fontSize: 10, margin: '3px 0' }}>Creator: {creator.title} {typeof creator.channelId === 'string' && /^UC[A-Za-z0-9_-]{20,}$/.test(creator.channelId) ? <a href={`https://www.youtube.com/channel/${encodeURIComponent(creator.channelId)}`} target="_blank" rel="noopener noreferrer" style={{ color: '#8dbdff' }}>Open channel</a> : null}</p>)}
               {(item.publicVideoExamples || []).slice(0, 2).map((video: any) => <p key={video.videoId} style={{ color: '#91a4bf', fontSize: 10, margin: '3px 0' }}>Example: {video.title} · {video.channelTitle} {typeof video.videoId === 'string' && /^[A-Za-z0-9_-]{6,20}$/.test(video.videoId) ? <a href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.videoId)}`} target="_blank" rel="noopener noreferrer" style={{ color: '#8dbdff' }}>Open video</a> : null}</p>)}
             </div>)}
