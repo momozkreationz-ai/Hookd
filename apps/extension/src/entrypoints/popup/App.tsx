@@ -120,14 +120,17 @@ export default function App() {
     if (!next.accessToken || !next.workspaces.length) throw new Error('The API did not return an authenticated workspace session.');
     setSession(next);
     setWorkspaceId(next.workspaces[0].id);
+    let persistenceWarning = false;
     try {
       await mutateSessionStorage(() => chrome.storage.session.set({ hookdSession: next, hookdWorkspaceId: next.workspaces[0].id }));
     } catch {
-      setMessage('Signed in, but this browser could not save the session. You may need to sign in again after closing the popup.');
+      persistenceWarning = true;
     }
     setPassword('');
     setMfaChallengeToken(''); setMfaSetupToken(''); setMfaSecret(''); setMfaCode(''); setMfaRecoveryCode('');
-    setMessage(`Signed in as ${next.user.email}. Choose the workspace for this analysis.`);
+    setMessage(persistenceWarning
+      ? 'Signed in, but this browser could not save the session. You may need to sign in again after closing the popup.'
+      : `Signed in as ${next.user.email}. Choose the workspace for this analysis.`);
   }
 
   async function signIn(event: React.FormEvent) {
