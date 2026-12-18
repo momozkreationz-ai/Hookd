@@ -12,7 +12,12 @@ function fixture(role = 'OWNER', videos = []) {
       findMany: async () => records,
       create: async ({ data }) => { const item = { id: `experiment-${++nextId}`, updatedAt: new Date('2026-12-18T00:00:00.000Z'), ...data }; records.unshift(item); return item; },
       findFirst: async ({ where }) => records.find(item => item.id === where.id && item.workspaceId === where.workspaceId && item.itemType === 'IDEA') || null,
-      update: async ({ where, data }) => { const item = records.find(row => row.id === where.id); Object.assign(item, data); return item; },
+      updateMany: async ({ where, data }) => {
+        const item = records.find(row => row.id === where.id && row.workspaceId === where.workspaceId && row.itemType === where.itemType && row.updatedAt.getTime() === where.updatedAt.getTime());
+        if (!item) return { count: 0 };
+        Object.assign(item, data, { updatedAt: new Date('2026-12-18T00:01:00.000Z') });
+        return { count: 1 };
+      },
     },
   };
   return { service: new CreatorExperimentService(prisma), records };
