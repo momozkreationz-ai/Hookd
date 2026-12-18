@@ -46,14 +46,21 @@ export default function App() {
   const [message, setMessage] = useState('Sign in to Hookd to access YouTube creator intelligence, niche discovery and channel insights. Video uploads are not part of this release.');
   const activeRequestScope = useRef('');
   const sessionLifecycle = useRef(0);
+  const storageMutationQueue = useRef<Promise<void>>(Promise.resolve());
   activeRequestScope.current = `${session?.accessToken || ''}:${workspaceId}`;
+
+  function mutateSessionStorage(mutation: () => Promise<void>) {
+    const operation = storageMutationQueue.current.then(mutation, mutation);
+    storageMutationQueue.current = operation.catch(() => undefined);
+    return operation;
+  }
 
   async function handleProtectedRequestError(error: unknown, requestScope: string) {
     if (activeRequestScope.current !== requestScope) return;
     if ((error as { status?: number })?.status === 401) {
       sessionLifecycle.current += 1;
       activeRequestScope.current = '';
-      await chrome.storage.session.clear();
+      try { await mutateSessionStorage(() => chrome.storage.session.clear()); } catch { /* Keep local sign-out effective if storage is unavailable. */ }
       setSession(null);
       setWorkspaceId('');
       setPlatforms([]);
@@ -113,10 +120,17 @@ export default function App() {
     if (!next.accessToken || !next.workspaces.length) throw new Error('The API did not return an authenticated workspace session.');
     setSession(next);
     setWorkspaceId(next.workspaces[0].id);
-    await chrome.storage.session.set({ hookdSession: next, hookdWorkspaceId: next.workspaces[0].id });
+    let persistenceWarning = false;
+    try {
+      await mutateSessionStorage(() => chrome.storage.session.set({ hookdSession: next, hookdWorkspaceId: next.workspaces[0].id }));
+    } catch {
+      persistenceWarning = true;
+    }
     setPassword('');
     setMfaChallengeToken(''); setMfaSetupToken(''); setMfaSecret(''); setMfaCode(''); setMfaRecoveryCode('');
-    setMessage(`Signed in as ${next.user.email}. Choose the workspace for this analysis.`);
+    setMessage(persistenceWarning
+      ? 'Signed in, but this browser could not save the session. You may need to sign in again after closing the popup.'
+      : `Signed in as ${next.user.email}. Choose the workspace for this analysis.`);
   }
 
   async function signIn(event: React.FormEvent) {
@@ -166,7 +180,7 @@ export default function App() {
   async function signOut() {
     sessionLifecycle.current += 1;
     activeRequestScope.current = '';
-    await chrome.storage.session.clear();
+    try { await mutateSessionStorage(() => chrome.storage.session.clear()); } catch { /* Local sign-out must still complete. */ }
     setSession(null); setWorkspaceId(''); setPlatforms([]); setCreatorMedia([]); setBusy(false);
     setCreatorIdea(''); setCreatorInterests(''); setCreatorSkills(''); setCreatorAudience(''); setCreatorGoals(''); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null);
     setMessage('Signed out. Your extension session token was cleared.');
@@ -240,7 +254,7 @@ export default function App() {
           <button onClick={() => void signOut()} style={{ background: 'transparent', color: '#8dbdff', border: 0, cursor: 'pointer' }}>Sign out</button>
         </div>
         <label style={{ display: 'block', marginTop: 8, fontSize: 12 }}>Workspace
-          <select value={workspaceId} onChange={e => { activeRequestScope.current = `${session.accessToken}:${e.target.value}`; setWorkspaceId(e.target.value); setBusy(false); void chrome.storage.session.set({ hookdWorkspaceId: e.target.value }); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); }} style={inputStyle}>
+          <select value={workspaceId} onChange={e => { activeRequestScope.current = `${session.accessToken}:${e.target.value}`; setWorkspaceId(e.target.value); setBusy(false); void mutateSessionStorage(() => chrome.storage.session.set({ hookdWorkspaceId: e.target.value })).catch(() => setMessage('Workspace changed, but the selection could not be saved to this browser session.')); setCreatorStrategy(null); setCreatorAdvanced(null); setPublicResearch(null); }} style={inputStyle}>
             {session.workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}
           </select>
         </label>
