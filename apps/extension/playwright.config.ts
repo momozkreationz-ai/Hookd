@@ -8,4 +8,10 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   use: { ...devices['Desktop Chrome'], trace: 'retain-on-failure' },
   timeout: 30_000,
+  webServer: {
+    command: 'node ./tests/serve-popup.mjs',
+    url: 'http://127.0.0.1:4179/popup.html',
+    reuseExistingServer: !process.env.CI,
+    timeout: 30_000,
+  },
 });
