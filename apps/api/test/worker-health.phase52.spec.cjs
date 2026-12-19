@@ -50,6 +50,8 @@ test('worker health metrics include backlog and failure series', () => {
   health.recordDeliveryFailure();
   const metrics = health.renderMetrics();
   assert.match(metrics, /hookd_notification_outbox_pending 3/);
+  assert.match(metrics, /hookd_worker_last_success_timestamp_seconds [1-9][0-9]*/);
+  assert.match(metrics, /hookd_notification_outbox_oldest_pending_timestamp_seconds [1-9][0-9]*/);
   assert.match(metrics, /hookd_notification_outbox_terminal_failed 1/);
   assert.match(metrics, /hookd_notification_delivery_failures_total 1/);
 });
