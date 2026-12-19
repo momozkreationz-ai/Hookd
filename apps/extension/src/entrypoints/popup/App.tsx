@@ -322,9 +322,9 @@ export default function App() {
         <strong style={{ fontSize: 12 }}>YouTube-first intelligence</strong>
           <p style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5 }}>Hookd analyzes authorized YouTube channel data and public video information. It does not accept, upload, download or host video files. TikTok and Instagram support will follow after the YouTube release.</p>
         </section>
-      <p role="status" style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
       <p style={{ color: '#71839c', fontSize: 10, lineHeight: 1.4 }}>The extension is a companion to Hookd's YouTube-first intelligence dashboard. It does not upload or store videos, scrape private Studio pages, or publish content.</p>
       </>}
+      <p role="status" style={{ color: '#a8b6cc', fontSize: 11, lineHeight: 1.5, marginTop: 14 }}>{message}</p>
     </main>
   );
 }
