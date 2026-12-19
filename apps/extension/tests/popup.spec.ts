@@ -1,0 +1,87 @@
+import { expect, test } from '@playwright/test';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const popupUrl = pathToFileURL(resolve(process.cwd(), '.output/chrome-mv3/popup.html')).href;
+const workspaceA = { id: 'workspace-a', name: 'Primary workspace', role: 'OWNER' };
+const workspaceB = { id: 'workspace-b', name: 'Client workspace', role: 'EDITOR' };
+const session = {
+  accessToken: 'test-access-token',
+  user: { email: 'extension-test@example.invalid' },
+  workspaces: [workspaceA, workspaceB],
+};
+
+async function openPopup(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    const values: Record<string, unknown> = {};
+    Object.defineProperty(window, 'chrome', {
+      configurable: true,
+      value: {
+        storage: {
+          session: {
+            get: async (keys: string[]) => Object.fromEntries(keys.filter(key => key in values).map(key => [key, values[key]])),
+            set: async (next: Record<string, unknown>) => { Object.assign(values, next); },
+            clear: async () => { for (const key of Object.keys(values)) delete values[key]; },
+          },
+        },
+      },
+    });
+  });
+  await page.goto(popupUrl);
+}
+
+async function mockWorkspaceReads(page: import('@playwright/test').Page) {
+  await page.route('http://localhost:3000/api/v1/platforms/workspaces/**', async route => {
+    if (route.request().url().includes('/media?')) {
+      await route.fulfill({ json: { items: [] } });
+    } else {
+      await route.fulfill({ json: [{ platform: 'youtube', displayName: 'YouTube', state: 'NOT_CONNECTED', explanation: 'Not connected' }] });
+    }
+  });
+}
+
+test('renders sign-in and completes a workspace session', async ({ page }) => {
+  await mockWorkspaceReads(page);
+  await page.route('http://localhost:3000/api/v1/auth/login', route => route.fulfill({ json: session }));
+  await openPopup(page);
+
+  await expect(page.getByRole('heading', { name: 'Hookd Intelligence' })).toBeVisible();
+  await expect(page.getByLabel('Hookd email')).toBeVisible();
+  await page.getByLabel('Hookd email').fill(session.user.email);
+  await page.getByLabel('Password').fill('test-only-password');
+  await page.getByRole('button', { name: 'Sign in to Hookd' }).click();
+
+  await expect(page.getByText('Signed in as extension-test@example.invalid.')).toBeVisible();
+  await expect(page.getByLabel('Workspace')).toHaveValue(workspaceA.id);
+  await expect(page.getByText('YouTube:')).toBeVisible();
+});
+
+test('switches workspace and signs out', async ({ page }) => {
+  await mockWorkspaceReads(page);
+  await openPopup(page);
+  await page.evaluate(saved => {
+    void chrome.storage.session.set({ hookdSession: saved, hookdWorkspaceId: saved.workspaces[0].id });
+  }, session);
+  await page.reload();
+
+  const workspace = page.getByLabel('Workspace');
+  await expect(workspace).toHaveValue(workspaceA.id);
+  await workspace.selectOption(workspaceB.id);
+  await expect(workspace).toHaveValue(workspaceB.id);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+
+  await expect(page.getByLabel('Hookd email')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+});
+
+test('returns an expired restored session to sign-in', async ({ page }) => {
+  await page.route('http://localhost:3000/api/v1/platforms/workspaces/**', route => route.fulfill({ status: 401, json: { message: 'Unauthorized' } }));
+  await openPopup(page);
+  await page.evaluate(saved => {
+    void chrome.storage.session.set({ hookdSession: saved, hookdWorkspaceId: saved.workspaces[0].id });
+  }, session);
+  await page.reload();
+
+  await expect(page.getByText('Your Hookd session has expired. Sign in again to continue.')).toBeVisible();
+  await expect(page.getByLabel('Hookd email')).toBeVisible();
+});
