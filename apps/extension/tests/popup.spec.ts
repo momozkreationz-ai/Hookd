@@ -8,12 +8,12 @@ const session = {
   workspaces: [workspaceA, workspaceB],
 };
 
-async function openPopup(page: import('@playwright/test').Page) {
-  await page.addInitScript(() => {
+async function openPopup(page: import('@playwright/test').Page, initialValues: Record<string, unknown> = {}) {
+  await page.addInitScript((seed: Record<string, unknown>) => {
     const prefix = 'hookd-test-storage:';
     const values: Record<string, unknown> = window.name.startsWith(prefix)
       ? JSON.parse(window.name.slice(prefix.length)) as Record<string, unknown>
-      : {};
+      : seed;
     const persist = () => { window.name = prefix + JSON.stringify(values); };
     Object.defineProperty(window, 'chrome', {
       configurable: true,
@@ -27,7 +27,7 @@ async function openPopup(page: import('@playwright/test').Page) {
         },
       },
     });
-  });
+  }, initialValues);
   await page.goto(popupUrl);
 }
 
@@ -76,13 +76,14 @@ test('switches workspace and signs out', async ({ page }) => {
 });
 
 test('returns an expired restored session to sign-in', async ({ page }) => {
-  await page.route('http://localhost:3000/api/v1/platforms/workspaces/**', route => route.fulfill({ status: 401, json: { message: 'Unauthorized' } }));
-  await openPopup(page);
-  await page.evaluate(({ saved, workspaceId }) => {
-    void chrome.storage.session.set({ hookdSession: saved, hookdWorkspaceId: workspaceId });
-  }, { saved: session, workspaceId: workspaceA.id });
-  await page.reload();
+  let unauthorizedRequests = 0;
+  await page.route('http://localhost:3000/api/v1/platforms/workspaces/**', route => {
+    unauthorizedRequests += 1;
+    return route.fulfill({ status: 401, json: { message: 'Unauthorized' } });
+  });
+  await openPopup(page, { hookdSession: session, hookdWorkspaceId: workspaceA.id });
 
+  await expect.poll(() => unauthorizedRequests).toBeGreaterThan(0);
   await expect(page.getByText('Your Hookd session has expired. Sign in again to continue.')).toBeVisible();
   await expect(page.getByLabel('Hookd email')).toBeVisible();
 });
