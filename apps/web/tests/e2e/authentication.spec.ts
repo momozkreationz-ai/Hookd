@@ -191,3 +191,45 @@ test("billing keeps paid checkout disabled and reports that payment collection i
   await expect(page.getByRole("button", { name: "Coming later" }).first()).toBeDisabled();
   await expect(page.getByRole("button", { name: "Current plan" })).toBeDisabled();
 });
+
+
+test("late dashboard responses cannot replace the newly selected workspace", async ({ page }) => {
+  await mockUnauthenticated(page);
+  await page.route("**/api/auth/login", route => route.fulfill({ json: { accessToken: "test-access-token" } }));
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { id: "user-1", email: "creator@example.com", displayName: "Creator" } }));
+  await page.route("**/api/workspaces", route => route.fulfill({ json: [
+    { id: "workspace-1", name: "Personal Studio", slug: "personal", role: "OWNER" },
+    { id: "workspace-2", name: "Agency Studio", slug: "agency", role: "ADMIN" },
+  ] }));
+  let releaseFirstOverview: (() => void) | undefined;
+  let signalFirstOverview: (() => void) | undefined;
+  const firstOverviewStarted = new Promise<void>(resolve => { signalFirstOverview = resolve; });
+  await page.route("**/api/intelligence/workspaces/*/overview", async route => {
+    const id = route.request().url().match(/workspaces\/([^/]+)\/overview/)?.[1];
+    if (id === "workspace-1") {
+      signalFirstOverview?.();
+      await new Promise<void>(resolve => { releaseFirstOverview = resolve; });
+      await route.fulfill({ json: { channel: { title: "Stale personal channel" }, sampleSize: 0, totalTrackedViews: 0, averageViewsPerVideo: 0, videosPublishedLast30Days: 0, topPerformers: [] } });
+      return;
+    }
+    await route.fulfill({ json: { channel: { title: "Current agency channel" }, sampleSize: 0, totalTrackedViews: 0, averageViewsPerVideo: 0, videosPublishedLast30Days: 0, topPerformers: [] } });
+  });
+  await page.route("**/api/intelligence/workspaces/*/readiness", route => route.fulfill({ json: { hasConnectedChannel: true, publicResearch: {}, availableBeforeConnecting: [], requiresChannelConnection: [] } }));
+  await page.route("**/api/dashboard/workspaces/*/saved", route => route.fulfill({ json: [] }));
+  await page.route("**/api/intelligence/workspaces/*/experiments", route => route.fulfill({ json: [] }));
+  await page.route("**/api/intelligence/workspaces/*/experiments/insights", route => route.fulfill({ json: { reviewedExperiments: 0, experimentsWithMeasuredPerformance: 0, minimumSampleSize: 3, message: "", patterns: [] } }));
+  await page.route("**/api/platforms/workspaces/*", route => route.fulfill({ json: [] }));
+  await page.route("**/api/platforms/workspaces/*/accounts", route => route.fulfill({ json: [] }));
+  await page.route("**/api/platforms/workspaces/*/media*", route => route.fulfill({ json: { items: [] } }));
+
+  await page.goto("/");
+  await page.getByLabel("Email address").fill("creator@example.com");
+  await page.getByLabel("Password").fill("Correct-Horse-Battery-42!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await firstOverviewStarted;
+  await page.getByRole("combobox").selectOption("workspace-2");
+  await expect(page.getByRole("heading", { name: "Current agency channel" })).toBeVisible();
+  releaseFirstOverview?.();
+  await expect(page.getByRole("heading", { name: "Current agency channel" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Stale personal channel" })).toHaveCount(0);
+});
