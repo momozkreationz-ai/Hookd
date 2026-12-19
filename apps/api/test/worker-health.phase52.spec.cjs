@@ -53,3 +53,13 @@ test('worker health metrics include backlog and failure series', () => {
   assert.match(metrics, /hookd_notification_outbox_terminal_failed 1/);
   assert.match(metrics, /hookd_notification_delivery_failures_total 1/);
 });
+
+test('worker health becomes degraded when the successful-poll heartbeat is stale', () => {
+  const health = new WorkerHealthService();
+  health.startedAt = new Date();
+  health.setPolling(true);
+  health.recordPollSuccess();
+  health.lastSuccessfulPollAt = new Date(Date.now() - 31_000);
+  assert.equal(health.getSnapshot().status, 'degraded');
+  assert.ok(health.getSnapshot().secondsSinceLastSuccess >= 31);
+});
