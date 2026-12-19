@@ -160,3 +160,8 @@ Guard the asynchronous browser-session storage read so a delayed restore cannot 
 
 ### 49. Testing-readiness hardening
 Strengthen the Chrome extension automated gate by running its TypeScript type-check before the existing production build. Document repeatable API, dashboard, and extension testing commands; provide a safe manual extension smoke-test procedure; and clearly distinguish mocked/disposable CI coverage from live YouTube OAuth, multi-user security, and production operational validation. Keep existing test frameworks and product contracts. No provider requests or quota use, schema migrations, media storage, paid services, hosting, deployment, trials, billing activation, secrets changes, or new workflow triggers. See `docs/engineering/PHASE-49-TESTING-READINESS.md`.
+
+
+### 50. Automated Chrome extension popup regression coverage
+
+Exercise the built WXT popup in Playwright using the repository's existing browser-test dependency and conventions. Add deterministic browser journeys for initial sign-in rendering, successful mocked authentication and workspace selection, workspace switching, sign-out, and expired restored-session recovery. Serve only the built popup from a local test server, stub Chrome session storage, and intercept API responses; never use real accounts, production credentials, live YouTube/provider requests, or production data. Run extension type-check, build, and browser tests in Extension CI. Keep the existing extension architecture and avoid a second browser-test framework, schema migrations, media storage, paid services, hosting, deployment, trials, or billing activation. See `apps/extension/PHASE-50-EXTENSION-BROWSER-TESTS.md`.
