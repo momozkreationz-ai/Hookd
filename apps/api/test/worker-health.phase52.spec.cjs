@@ -46,7 +46,7 @@ test('worker health metrics include backlog and failure series', () => {
   health.startedAt = new Date();
   health.setPolling(true);
   health.recordPollSuccess();
-  health.recordBacklog(3, 1, null);
+  health.recordBacklog(3, 1, new Date('2026-12-19T04:00:00.000Z'));
   health.recordDeliveryFailure();
   const metrics = health.renderMetrics();
   assert.match(metrics, /hookd_notification_outbox_pending 3/);
@@ -54,6 +54,15 @@ test('worker health metrics include backlog and failure series', () => {
   assert.match(metrics, /hookd_notification_outbox_oldest_pending_timestamp_seconds [1-9][0-9]*/);
   assert.match(metrics, /hookd_notification_outbox_terminal_failed 1/);
   assert.match(metrics, /hookd_notification_delivery_failures_total 1/);
+});
+
+test('worker health reports zero oldest-pending timestamp when the outbox is empty', () => {
+  const health = new WorkerHealthService();
+  health.startedAt = new Date();
+  health.setPolling(true);
+  health.recordPollSuccess();
+  health.recordBacklog(0, 0, null);
+  assert.match(health.renderMetrics(), /hookd_notification_outbox_oldest_pending_timestamp_seconds 0/);
 });
 
 test('worker health becomes degraded when the successful-poll heartbeat is stale', () => {
