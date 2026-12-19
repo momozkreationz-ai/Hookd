@@ -205,7 +205,7 @@ test("late dashboard responses cannot replace the newly selected workspace", asy
   let signalFirstOverview: (() => void) | undefined;
   const firstOverviewStarted = new Promise<void>(resolve => { signalFirstOverview = resolve; });
   await page.route("**/api/intelligence/workspaces/*/overview", async route => {
-    const id = route.request().url().match(/workspaces\\/([^/]+)\\/overview/)?.[1];
+    const id = route.request().url().match(/workspaces\/([^/]+)\/overview/)?.[1];
     if (id === "workspace-1") {
       signalFirstOverview?.();
       await new Promise<void>(resolve => { releaseFirstOverview = resolve; });
