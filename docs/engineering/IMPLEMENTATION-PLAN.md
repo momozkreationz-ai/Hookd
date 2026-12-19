@@ -170,3 +170,8 @@ Exercise the built WXT popup in Playwright using the repository's existing brows
 ### 51. Chrome extension package and permission verification
 
 Add a release gate that inspects the generated WXT Chrome extension manifest after the production build. Require Manifest V3, the expected Hookd extension identity, only the `storage` permission, and host access limited to the configured Hookd API origin plus YouTube Studio. Reject broad host permissions and content-script matches outside YouTube Studio. Run the check in Extension CI before popup browser tests. Preserve the existing extension architecture and permissions; no live account, provider requests, quota use, production credentials, media storage, schema migrations, paid services, hosting, deployment, trials, billing activation, or Chrome Web Store submission. See `apps/extension/PHASE-51-PACKAGE-VERIFICATION.md`.
+
+
+### 52. Notification worker observability
+
+Expose independent liveness/readiness and operational metrics for the dedicated notification outbox worker. Track successful polling, stale heartbeats, consecutive polling failures, pending email outbox depth, terminal failures, successful deliveries, and failed delivery attempts. Add a private-network health endpoint, Prometheus-compatible metrics, and a production Compose worker health check. Keep the retired upload worker explicitly disabled. Do not add a monitoring vendor, external alert route, schema migration, paid service, secret, payment activation, production deployment, or public health endpoint. See `docs/engineering/PHASE-52-WORKER-OBSERVABILITY.md`.
