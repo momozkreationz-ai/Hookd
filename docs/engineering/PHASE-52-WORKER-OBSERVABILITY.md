@@ -7,7 +7,7 @@ Expose independent liveness/readiness and operational metrics for the dedicated 
 ## Delivered
 
 - Add a private-network worker health endpoint with separate liveness and readiness responses.
-- Expose Prometheus-compatible metrics for worker polling state, consecutive polling errors, pending email outbox depth, terminal failures, successful deliveries, and delivery failures.
+- Expose Prometheus-compatible metrics for worker polling state, last successful poll timestamp, consecutive polling errors, pending email outbox depth, oldest pending notification timestamp, terminal failures, successful deliveries, and delivery failures.
 - Track successful poll timestamps and mark readiness degraded after repeated poll errors or a stale heartbeat.
 - Add a Docker health check to the worker service.
 - Keep the worker's runtime media-free: explicitly disable the retired upload worker and enable only notification outbox delivery.
