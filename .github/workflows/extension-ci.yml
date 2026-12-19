@@ -23,8 +23,8 @@ permissions:
   contents: read
 
 jobs:
-  extension-build:
-    name: Build Hookd browser extension
+  extension-check:
+    name: Typecheck and build Hookd browser extension
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,5 +43,7 @@ jobs:
             ${{ runner.os }}-pnpm-
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
+      - name: Typecheck extension
+        run: pnpm --filter @hookd/extension typecheck
       - name: Build extension
         run: pnpm --filter @hookd/extension build
