@@ -106,6 +106,8 @@ export class WorkerHealthService implements OnModuleInit, OnModuleDestroy {
 
   private renderMetrics(): string {
     const state = this.getSnapshot();
+    const lastSuccessTimestamp = this.lastSuccessfulPollAt ? Math.floor(this.lastSuccessfulPollAt.getTime() / 1000) : 0;
+    const oldestPendingTimestamp = state.oldestPendingAt ? Math.floor(new Date(state.oldestPendingAt).getTime() / 1000) : 0;
     return [
       '# HELP hookd_worker_up Whether the notification worker is actively polling.',
       '# TYPE hookd_worker_up gauge',
@@ -113,9 +115,15 @@ export class WorkerHealthService implements OnModuleInit, OnModuleDestroy {
       '# HELP hookd_worker_consecutive_poll_errors Consecutive notification outbox polling errors.',
       '# TYPE hookd_worker_consecutive_poll_errors gauge',
       `hookd_worker_consecutive_poll_errors ${state.consecutivePollErrors}`,
+      '# HELP hookd_worker_last_success_timestamp_seconds Unix timestamp of the last successful outbox poll.',
+      '# TYPE hookd_worker_last_success_timestamp_seconds gauge',
+      `hookd_worker_last_success_timestamp_seconds ${lastSuccessTimestamp}`,
       '# HELP hookd_notification_outbox_pending Email notifications awaiting delivery.',
       '# TYPE hookd_notification_outbox_pending gauge',
       `hookd_notification_outbox_pending ${state.pendingOutboxCount}`,
+      '# HELP hookd_notification_outbox_oldest_pending_timestamp_seconds Unix timestamp of the oldest pending email notification, or zero when empty.',
+      '# TYPE hookd_notification_outbox_oldest_pending_timestamp_seconds gauge',
+      `hookd_notification_outbox_oldest_pending_timestamp_seconds ${oldestPendingTimestamp}`,
       '# HELP hookd_notification_outbox_terminal_failed Notifications that exhausted delivery attempts.',
       '# TYPE hookd_notification_outbox_terminal_failed gauge',
       `hookd_notification_outbox_terminal_failed ${state.terminalFailedCount}`,
