@@ -47,3 +47,7 @@ jobs:
         run: pnpm --filter @hookd/extension typecheck
       - name: Build extension
         run: pnpm --filter @hookd/extension build
+      - name: Install Chromium for extension browser tests
+        run: pnpm --filter @hookd/extension exec playwright install --with-deps chromium
+      - name: Run extension popup browser tests
+        run: pnpm --filter @hookd/extension test:e2e
