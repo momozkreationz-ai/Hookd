@@ -126,7 +126,7 @@ export class WorkerHealthService implements OnModuleInit, OnModuleDestroy {
       '# TYPE hookd_notification_delivery_failures_total counter',
       `hookd_notification_delivery_failures_total ${state.deliveryFailureCount}`,
       '',
-    ].join('\\n');
+    ].join('\n');
   }
 
   onModuleDestroy(): void {
