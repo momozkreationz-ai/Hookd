@@ -78,9 +78,9 @@ test('switches workspace and signs out', async ({ page }) => {
 test('returns an expired restored session to sign-in', async ({ page }) => {
   await page.route('http://localhost:3000/api/v1/platforms/workspaces/**', route => route.fulfill({ status: 401, json: { message: 'Unauthorized' } }));
   await openPopup(page);
-  await page.evaluate(saved => {
-    void chrome.storage.session.set({ hookdSession: saved, hookdWorkspaceId: saved.workspaces[0].id });
-  }, session);
+  await page.evaluate(({ saved, workspaceId }) => {
+    void chrome.storage.session.set({ hookdSession: saved, hookdWorkspaceId: workspaceId });
+  }, { saved: session, workspaceId: workspaceA.id });
   await page.reload();
 
   await expect(page.getByText('Your Hookd session has expired. Sign in again to continue.')).toBeVisible();
