@@ -60,9 +60,9 @@ test('renders sign-in and completes a workspace session', async ({ page }) => {
 test('switches workspace and signs out', async ({ page }) => {
   await mockWorkspaceReads(page);
   await openPopup(page);
-  await page.evaluate(saved => {
-    void chrome.storage.session.set({ hookdSession: saved, hookdWorkspaceId: saved.workspaces[0].id });
-  }, session);
+  await page.evaluate(({ saved, workspaceId }) => {
+    void chrome.storage.session.set({ hookdSession: saved, hookdWorkspaceId: workspaceId });
+  }, { saved: session, workspaceId: workspaceA.id });
   await page.reload();
 
   const workspace = page.getByLabel('Workspace');
