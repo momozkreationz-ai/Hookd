@@ -125,7 +125,7 @@ export class NotificationDeliveryService implements OnModuleInit, OnModuleDestro
       <main style="max-width:600px;margin:32px auto;padding:24px">
         <p style="font-weight:700;color:#2563eb">Hookd</p>
         <h2>${escape(subject)}</h2>
-        <p>${escape(body).replace(/\\n/g, '<br>')}</p>
+        <p>${escape(body).replace(/\n/g, '<br>')}</p>
         <hr><small>You received this message because of activity in your Hookd workspace.</small>
       </main></body></html>`;
   }
