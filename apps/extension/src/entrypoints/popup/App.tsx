@@ -81,12 +81,13 @@ export default function App() {
     void chrome.storage.session.get(['hookdSession', 'hookdWorkspaceId']).then(saved => {
       if (!active || sessionLifecycle.current !== restoreGeneration) return;
       const restored = saved.hookdSession as Session | undefined;
-      if (restored?.accessToken && restored.workspaces?.length) {
+      const firstWorkspace = restored?.workspaces[0];
+      if (restored?.accessToken && firstWorkspace) {
         setSession(restored);
         const savedWorkspaceId = String(saved.hookdWorkspaceId || '');
         const id = restored.workspaces.some(workspace => workspace.id === savedWorkspaceId)
           ? savedWorkspaceId
-          : restored.workspaces[0].id;
+          : firstWorkspace.id;
         setWorkspaceId(id);
         setMessage('Session restored for this browser session.');
       }
@@ -117,12 +118,13 @@ export default function App() {
 
   async function finishSession(payload: any) {
     const next: Session = { accessToken: payload.accessToken, user: payload.user, workspaces: payload.workspaces || [] };
-    if (!next.accessToken || !next.workspaces.length) throw new Error('The API did not return an authenticated workspace session.');
+    const firstWorkspace = next.workspaces[0];
+    if (!next.accessToken || !firstWorkspace) throw new Error('The API did not return an authenticated workspace session.');
     setSession(next);
-    setWorkspaceId(next.workspaces[0].id);
+    setWorkspaceId(firstWorkspace.id);
     let persistenceWarning = false;
     try {
-      await mutateSessionStorage(() => chrome.storage.session.set({ hookdSession: next, hookdWorkspaceId: next.workspaces[0].id }));
+      await mutateSessionStorage(() => chrome.storage.session.set({ hookdSession: next, hookdWorkspaceId: firstWorkspace.id }));
     } catch {
       persistenceWarning = true;
     }
