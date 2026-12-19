@@ -1,8 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-
-const popupUrl = pathToFileURL(resolve(process.cwd(), '.output/chrome-mv3/popup.html')).href;
+const popupUrl = 'http://127.0.0.1:4179/popup.html';
 const workspaceA = { id: 'workspace-a', name: 'Primary workspace', role: 'OWNER' };
 const workspaceB = { id: 'workspace-b', name: 'Client workspace', role: 'EDITOR' };
 const session = {
@@ -13,15 +10,19 @@ const session = {
 
 async function openPopup(page: import('@playwright/test').Page) {
   await page.addInitScript(() => {
-    const values: Record<string, unknown> = {};
+    const prefix = 'hookd-test-storage:';
+    const values: Record<string, unknown> = window.name.startsWith(prefix)
+      ? JSON.parse(window.name.slice(prefix.length)) as Record<string, unknown>
+      : {};
+    const persist = () => { window.name = prefix + JSON.stringify(values); };
     Object.defineProperty(window, 'chrome', {
       configurable: true,
       value: {
         storage: {
           session: {
             get: async (keys: string[]) => Object.fromEntries(keys.filter(key => key in values).map(key => [key, values[key]])),
-            set: async (next: Record<string, unknown>) => { Object.assign(values, next); },
-            clear: async () => { for (const key of Object.keys(values)) delete values[key]; },
+            set: async (next: Record<string, unknown>) => { Object.assign(values, next); persist(); },
+            clear: async () => { for (const key of Object.keys(values)) delete values[key]; persist(); },
           },
         },
       },
