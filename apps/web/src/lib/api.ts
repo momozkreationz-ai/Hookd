@@ -14,7 +14,7 @@ export async function request<T = unknown>(
   }
 
   const headers = new Headers(options.headers);
-  if (token) headers.set("Authorization", \`Bearer \${token}\`);
+  if (token) headers.set("Authorization", "Bearer " + token);
   if (options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -22,7 +22,8 @@ export async function request<T = unknown>(
 
   let response: Response;
   try {
-    response = await fetch(\`\${API_BASE_URL}\${path.startsWith("/") ? path : \`/\${path}\`}\`, {
+    const requestPath = path.startsWith("/") ? path : "/" + path;
+    response = await fetch(API_BASE_URL + requestPath, {
       ...options,
       headers,
       credentials: "include",
@@ -32,7 +33,7 @@ export async function request<T = unknown>(
   }
 
   if (!response.ok) {
-    let message = \`Request failed (\${response.status}).\`;
+    let message = "Request failed (" + response.status + ").";
     try {
       const payload = await response.json() as { message?: string | string[]; error?: string };
       if (Array.isArray(payload.message)) message = payload.message.join(" ");
