@@ -1,4 +1,4 @@
-name: Cloudflare dashboard validation
+name: Cloudflare dashboard validation (Node 22.19+)
 
 on:
   push:
