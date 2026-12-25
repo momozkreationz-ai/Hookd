@@ -8,11 +8,12 @@ Deploy only the Next.js dashboard in `apps/web` to Cloudflare Workers. The API r
 
 - Repository: `momozkreationz-ai/Hookd`
 - Root directory: `apps/web`
+- Node.js version: `22.19.0` or newer (set `NODE_VERSION=22.19.0` if Cloudflare does not detect `.node-version`)
 - Build command: `pnpm run build:cloudflare`
 - Deploy command: `pnpm exec wrangler deploy`
 - Production branch: `develop` after this deployment branch has been reviewed and merged.
 
-Use pnpm for the monorepo. If Cloudflare exposes a custom install-command field, use `pnpm install --no-frozen-lockfile` until the workspace lockfile has been regenerated with the added adapter dependencies. Do not use `npx wrangler deploy` as the only build/deploy command: OpenNext must first generate the Worker bundle.
+Use pnpm for the monorepo. The workspace lockfile is committed and includes the OpenNext adapter and Wrangler dependencies. Do not use `npx wrangler deploy` as the only build/deploy command: OpenNext must first generate the Worker bundle.
 
 ## Environment
 
@@ -23,7 +24,7 @@ Set `HOOKD_API_ORIGIN` as a server-side Worker environment variable to the API's
 From the repository root:
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm --filter @hookd/web typecheck
 pnpm --filter @hookd/web build:cloudflare
 pnpm --filter @hookd/web exec wrangler deploy --dry-run
