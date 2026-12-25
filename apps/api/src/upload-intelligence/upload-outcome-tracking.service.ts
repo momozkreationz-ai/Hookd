@@ -38,10 +38,15 @@ export class UploadOutcomeTrackingService implements OnModuleInit, OnModuleDestr
     this.worker = new Worker(QUEUE_NAME, async () => this.captureDueSnapshots(), { connection, concurrency: 1 });
     this.worker.on('failed', (_job, error) => this.logger.error(`Outcome snapshot job failed: ${error.message}`));
     const intervalHours = Math.min(168, Math.max(6, Number.parseInt(process.env.YOUTUBE_OUTCOME_TRACKING_INTERVAL_HOURS || '24', 10) || 24));
-    void this.queue.add('capture-linked-video-outcomes', {}, {
-      repeat: { every: intervalHours * 60 * 60 * 1000 },
-      removeOnComplete: 10, removeOnFail: 100,
-    }).catch(error => this.logger.error(`Could not schedule outcome tracking: ${error instanceof Error ? error.message : 'unknown error'}`));
+    void this.queue.upsertJobScheduler(
+      'capture-linked-video-outcomes',
+      { every: intervalHours * 60 * 60 * 1000 },
+      {
+        name: 'capture-linked-video-outcomes',
+        data: {},
+        opts: { removeOnComplete: 10, removeOnFail: 100 },
+      },
+    ).catch(error => this.logger.error(`Could not schedule outcome tracking: ${error instanceof Error ? error.message : 'unknown error'}`));
     void this.queue.add('capture-linked-video-outcomes', {}, {
       jobId: `initial-outcome-snapshot-${Date.now()}`, removeOnComplete: true,
     }).catch(error => this.logger.error(`Could not queue initial outcome tracking: ${error instanceof Error ? error.message : 'unknown error'}`));

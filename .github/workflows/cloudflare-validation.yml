@@ -1,0 +1,58 @@
+name: Cloudflare dashboard validation (Node 22.19+)
+
+on:
+  push:
+    branches:
+      - cloudflare/opennext-dashboard
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hookd-cloudflare-validation
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out deployment branch
+        uses: actions/checkout@v4
+        with:
+          ref: cloudflare/opennext-dashboard
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.4.1
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+
+      - name: Install workspace dependencies and refresh lockfile
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Commit refreshed lockfile
+        run: |
+          if ! git diff --quiet -- pnpm-lock.yaml; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pnpm-lock.yaml
+            git commit -m "chore: refresh pnpm lockfile for Cloudflare adapter"
+            git push
+          fi
+
+      - name: Type-check dashboard
+        run: pnpm --filter @hookd/web typecheck
+
+      - name: Build dashboard for Cloudflare
+        run: pnpm --filter @hookd/web build:cloudflare
+
+      - name: Validate Wrangler deployment bundle
+        working-directory: apps/web
+        run: pnpm exec wrangler deploy --dry-run

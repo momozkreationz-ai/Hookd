@@ -8,18 +8,22 @@ __pycache__/
 
 # Build output
 .next/
+.open-next/
+.wrangler/
 out/
 dist/
 build/
 coverage/
 .turbo/
 *.tsbuildinfo
+cloudflare-env.d.ts
 
 # Environment and secrets
 .env
 .env.*
 !.env.example
 !.env.*.example
+.dev.vars
 *.pem
 *.key
 

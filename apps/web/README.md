@@ -13,6 +13,10 @@ The app proxies same-origin `/api/*` requests to the API's `/api/v1/*` routes. A
 
 ## Deployment
 
-Deploy this application as its own web service. Set `HOOKD_API_ORIGIN` to the deployed API origin. Do not put API keys or YouTube credentials in browser environment variables. Configure `OPENAI_API_KEY` and `HOOKD_ASSISTANT_MODEL` only on the API service to enable the workspace assistant.
+The dashboard is deployed as a Cloudflare Worker using the OpenNext Cloudflare adapter. It is not a static export.
+
+For Cloudflare Workers Builds, use the repository root's `apps/web` as the root directory. Use pnpm and install the workspace dependencies from that directory. Build with `pnpm run build:cloudflare`; deploy the generated Worker with `pnpm exec wrangler deploy`. The OpenNext build must run before Wrangler deploys, because it creates `.open-next/worker.js` and `.open-next/assets`.
+
+Set `HOOKD_API_ORIGIN` to the deployed API origin as a server-side environment variable. Do not put API keys or YouTube credentials in browser environment variables. Configure `OPENAI_API_KEY` and `HOOKD_ASSISTANT_MODEL` only on the API service to enable the workspace assistant.
 
 The first release includes channel overview, discovery workflows, saved workspace items, evidence-grounded assistant, workspace reports, and team invitations/member visibility. Dashboard records are tenant-scoped by the authenticated workspace membership.
