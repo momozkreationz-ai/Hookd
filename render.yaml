@@ -1,0 +1,28 @@
+# Hookd API only. This Blueprint does not create databases, Redis, workers or paid resources.
+# Review the plan and environment values before applying a Blueprint sync.
+services:
+  - type: web
+    name: hookd-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: off
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NOTIFICATION_WORKER_ENABLED
+        value: "true"
+      - key: UPLOAD_WORKER_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: APP_WEB_URL
+        sync: false
