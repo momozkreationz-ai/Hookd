@@ -5,6 +5,7 @@ services:
     name: hookd-api
     runtime: docker
     plan: free
+    region: frankfurt
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
     autoDeployTrigger: off
