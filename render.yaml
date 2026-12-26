@@ -1,4 +1,4 @@
-# Hookd API only. This Blueprint does not create databases, Redis, workers or paid resources.
+# Hookd API only. This Blueprint does not create databases, Redis instances, separate worker services or paid resources.
 # Review the plan and environment values before applying a Blueprint sync.
 services:
   - type: web
