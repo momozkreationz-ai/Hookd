@@ -30,7 +30,10 @@ Flutter and Python retain their native package and dependency tooling; they are 
 - Redis supports caching and background job queues.
 - BullMQ manages TypeScript background jobs.
 - Cloudflare R2 stores assets and short-lived upload objects.
-- Railway is the initial hosting target.
+- Cloudflare Workers hosts the Next.js dashboard.
+- Render hosts the NestJS API; the initial free validation mode co-locates the notification outbox poller in the API process because Render does not offer free background-worker instances.
+- Neon provides managed PostgreSQL; Upstash provides Redis-compatible queue/cache infrastructure; Resend provides transactional email.
+- GitHub hosts source control and runs pull-request checks and controlled deployment automation.
 - GitHub Actions provides CI and controlled deployment automation.
 
 ## Trust boundaries
