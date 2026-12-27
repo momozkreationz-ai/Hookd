@@ -1,0 +1,99 @@
+name: Neon Development Migration
+
+on:
+  workflow_dispatch:
+
+# Manual-only: never run on push, pull_request, main, or production.
+concurrency:
+  group: hookd-neon-development-migrations
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate-development:
+    name: Apply Prisma migrations to Neon development only
+    if: github.ref == 'refs/heads/ops/neon-development-migration-workflow'
+    runs-on: ubuntu-latest
+    environment: hookd-development
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    env:
+      DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_DATABASE_URL }}
+    steps:
+      - name: Check target and refuse non-development database
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_REF" != "refs/heads/ops/neon-development-migration-workflow" ]]; then
+            echo "::error::This workflow is permitted only from ops/neon-development-migration-workflow."
+            exit 1
+          fi
+
+          if [[ -z "${DATABASE_URL:-}" ]]; then
+            echo "::error::Missing environment secret NEON_DEVELOPMENT_DATABASE_URL."
+            exit 1
+          fi
+
+          node <<'NODE'
+          const raw = process.env.DATABASE_URL;
+          let parsed;
+          try {
+            parsed = new URL(raw);
+          } catch {
+            console.error("DATABASE_URL is not a valid URL.");
+            process.exit(1);
+          }
+
+          // Pin this runner to the exact Neon development compute endpoint.
+          // Do not accept the production branch or any other Neon endpoint.
+          const requiredEndpointId = "ep-hidden-mountain-brjzegbf";
+          const productionBranchId = "br-nameless-wildflower-br2tj56s";
+
+          if (!parsed.hostname.includes(requiredEndpointId)) {
+            console.error("Refusing migration: DATABASE_URL is not the approved Neon development endpoint.");
+            process.exit(1);
+          }
+          if (parsed.hostname.includes(productionBranchId)) {
+            console.error("Refusing migration: production branch endpoint detected.");
+            process.exit(1);
+          }
+          if (parsed.searchParams.get("sslmode") !== "require") {
+            console.error("Refusing migration: DATABASE_URL must include sslmode=require.");
+            process.exit(1);
+          }
+
+          console.log("Database target guard passed: approved Neon development endpoint.");
+          NODE
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.4.1
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @hookd/api prisma:generate
+
+      - name: Validate Prisma schema
+        run: pnpm --filter @hookd/api prisma:validate
+
+      - name: Apply migrations to development
+        run: pnpm --filter @hookd/api prisma:migrate:deploy
+
+      - name: Verify migration status
+        run: pnpm --filter @hookd/api exec prisma migrate status
