@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "hookd-dashboard",
+  "name": "hookd",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-26",
   "compatibility_flags": ["nodejs_compat"],
@@ -11,7 +11,7 @@
   "services": [
     {
       "binding": "WORKER_SELF_REFERENCE",
-      "service": "hookd-dashboard"
+      "service": "hookd"
     }
   ],
   "observability": {
